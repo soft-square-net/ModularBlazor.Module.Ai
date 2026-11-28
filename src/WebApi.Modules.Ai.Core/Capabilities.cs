@@ -1,0 +1,43 @@
+namespace soft.square.net.WebApi.Modules.Ai.Core;
+
+/// <summary>
+/// The things the assistant can do, one key each. A tenant's <see cref="SettingsAggregate.CapabilityPolicy"/> says how
+/// each one is served; a capability without a policy is served locally (<see cref="RoutingMode.Local"/>).
+/// </summary>
+public static class Capabilities
+{
+    /// <summary>Proposed values for a post's <c>seo</c> value group.</summary>
+    public const string Seo = "seo";
+
+    /// <summary>New or rewritten copy for a block (A2).</summary>
+    public const string Compose = "compose";
+
+    /// <summary>A review of the studio's views: readability, missing fields, AMP risks (A2).</summary>
+    public const string Analyze = "analyze";
+
+    /// <summary>Keyword concepts for a post (A3).</summary>
+    public const string Keywords = "keywords";
+
+    public static IReadOnlyList<string> All { get; } = [Seo, Compose, Analyze, Keywords];
+
+    /// <summary>Capabilities whose answer is JSON against a schema (they use a provider's structured model).</summary>
+    public static bool IsStructured(string capability) => capability is Seo or Analyze or Keywords;
+
+    public static bool IsKnown(string? key) => key is not null && All.Contains(key, StringComparer.Ordinal);
+}
+
+/// <summary>How a capability is served for a tenant.</summary>
+public enum RoutingMode
+{
+    /// <summary>Only a local model (Ollama). The default.</summary>
+    Local = 0,
+
+    /// <summary>A local model; an external provider only when the local answer fails validation after a retry.</summary>
+    LocalThenExternal = 1,
+
+    /// <summary>An external provider (never while the tenant's local-only lock is on).</summary>
+    External = 2,
+
+    /// <summary>The capability is turned off for the tenant.</summary>
+    Off = 3
+}

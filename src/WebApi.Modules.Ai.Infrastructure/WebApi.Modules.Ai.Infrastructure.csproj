@@ -3,14 +3,24 @@
 
   <!--
     Infrastructure: the tenant DbContext (Data/AiDbContext.cs), the entity mappings (Data/Config) and the
-    migrations, one set per engine (Data/Migrations/<Provider>). References Core only.
+    migrations, one set per engine (Data/Migrations/<Provider>); the model providers (Providers/), the job runner and
+    the GPU gate (Jobs/), the API-key protector (Security/) and the calls to Content and DynamicFields (Http/).
+    References Core and UseCases (whose ports it implements).
     The Module SDK compiles it against WebApi.Data (EF Core, TenantDbContext, repositories), provided by the host, and
     makes it loadable on its own (EnableDynamicLoading), which dotnet-ef needs to add migrations to this project.
     It is not the entry assembly: WebApi.Modules.Ai.Web is.
+    OllamaSharp and Microsoft.Extensions.AI are private: copied into the module's output, loaded in its own load
+    context, unloaded with it.
   -->
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.AI" Version="$(MicrosoftExtensionsAiVersion)" />
+    <PackageReference Include="OllamaSharp" Version="$(OllamaSharpVersion)" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\WebApi.Modules.Ai.Core\WebApi.Modules.Ai.Core.csproj" />
+    <ProjectReference Include="..\WebApi.Modules.Ai.UseCases\WebApi.Modules.Ai.UseCases.csproj" />
   </ItemGroup>
 
 </Project>

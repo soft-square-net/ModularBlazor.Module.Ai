@@ -3,6 +3,45 @@ namespace soft.square.net.WebApi.Modules.Ai.UseCases;
 /// <summary>Module settings (section <c>Ai</c>; defaults in the manifest, changed on the Host Modules page).</summary>
 public sealed class AiOptions
 {
-    /// <summary>The largest page a list or search returns.</summary>
+    /// <summary>The largest page a list returns.</summary>
     public int MaxPageSize { get; set; } = 100;
+
+    /// <summary>The gateway's address, for the calls to Content and DynamicFields (made as the caller).</summary>
+    public string ApiBaseUrl { get; set; } = "";
+
+    /// <summary>The operator's local Ollama: the default local provider of every tenant that has none of its own.</summary>
+    public OllamaOptions Ollama { get; set; } = new();
+
+    /// <summary>How long a finished job's text and result stay readable (catch-up and result), in minutes.</summary>
+    public int JobRetentionMinutes { get; set; } = 10;
+
+    /// <summary>How often streamed text is sent to the browser, in milliseconds (chunks are batched, not sent per token).</summary>
+    public int ChunkIntervalMs { get; set; } = 120;
+
+    /// <summary>The most jobs waiting for a model at once; more are refused (429) instead of queueing forever.</summary>
+    public int MaxQueuedJobs { get; set; } = 50;
+
+    /// <summary>The most characters of a post's text put into a prompt (the rest is cut, so prompts fit the model's context).</summary>
+    public int MaxContextChars { get; set; } = 6000;
+
+    /// <summary>The longest a model call may take, in seconds.</summary>
+    public int CallTimeoutSeconds { get; set; } = 180;
+}
+
+/// <summary>The operator's Ollama server (section <c>Ai:Ollama</c>).</summary>
+public sealed class OllamaOptions
+{
+    /// <summary>The server's address, e.g. <c>http://localhost:11434</c>. Empty: tenants need a local provider of their own.</summary>
+    public string Endpoint { get; set; } = "";
+
+    /// <summary>The model for streaming (compose, rephrase).</summary>
+    public string ChatModel { get; set; } = "qwen3:8b";
+
+    /// <summary>The model for structured answers (SEO, analysis); empty: <see cref="ChatModel"/>.</summary>
+    public string StructuredModel { get; set; } = "";
+
+    /// <summary>The most calls the GPU serves at once (Ollama's OLLAMA_NUM_PARALLEL); the rest wait, by priority.</summary>
+    public int Parallel { get; set; } = 2;
+
+    public string ModelFor(bool structured) => structured && !string.IsNullOrWhiteSpace(StructuredModel) ? StructuredModel : ChatModel;
 }

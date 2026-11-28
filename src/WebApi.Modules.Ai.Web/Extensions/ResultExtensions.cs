@@ -7,7 +7,7 @@ namespace soft.square.net.WebApi.Modules.Ai.Web.Extensions;
 /// <summary>
 /// Turns a use case's Ardalis <see cref="Result{T}"/> into the HTTP response: the value on success, otherwise a
 /// problem-details response with the result's messages as <c>detail</c>. The typed results keep the response type in
-/// the OpenAPI document (Ok&lt;T&gt; is 200 with T, Created&lt;T&gt; is 201 with T).
+/// the OpenAPI document (Ok&lt;T&gt; is 200 with T, Created&lt;T&gt; is 201 with T, Accepted&lt;T&gt; is 202 with T).
 /// </summary>
 public static class ResultExtensions
 {
@@ -16,6 +16,9 @@ public static class ResultExtensions
 
     public static Results<Created<T>, ProblemHttpResult> ToCreatedResult<T>(this Result<T> result, Func<T, string> location) =>
         result.IsSuccess ? TypedResults.Created(location(result.Value), result.Value) : result.ToProblem();
+
+    public static Results<Accepted<T>, ProblemHttpResult> ToAcceptedResult<T>(this Result<T> result, Func<T, string> location) =>
+        result.IsSuccess ? TypedResults.Accepted(location(result.Value), result.Value) : result.ToProblem();
 
     public static Results<NoContent, ProblemHttpResult> ToNoContentResult(this Result result) =>
         result.IsSuccess ? TypedResults.NoContent() : result.ToProblem();

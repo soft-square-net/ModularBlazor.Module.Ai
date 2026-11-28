@@ -1,0 +1,234 @@
+using Microsoft.AspNetCore.Mvc;
+using soft.square.net.WebApi.Contracts.Tenancy;
+using soft.square.net.WebApi.Modules.Ai.UseCases.Jobs;
+using soft.square.net.WebApi.Modules.Ai.UseCases.Providers;
+using soft.square.net.WebApi.Modules.Ai.UseCases.Seo;
+using soft.square.net.WebApi.Modules.Ai.UseCases.Settings;
+using soft.square.net.WebApi.Modules.Ai.UseCases.Usage;
+
+namespace soft.square.net.WebApi.Modules.Ai.Web.Seo
+{
+    /// <summary>
+    /// POST /seo/optimize: propose a post's search and sharing values. 202 with the job; its text streams as
+    /// <c>ai.chunk</c> on the caller's live topic, then <c>ai.done</c>; the suggestion is at <c>/jobs/{id}/result</c>.
+    /// </summary>
+    public sealed class Optimize : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder seo) =>
+            seo.MapPost("/optimize", HandleAsync)
+                .RequirePermission(AiPermissions.Use)
+                .WithName("Ai_OptimizeSeo")
+                .WithSummary("Start proposing a post's seo values (202 with the job id).");
+
+        private static async Task<Results<Accepted<JobStarted>, ProblemHttpResult>> HandleAsync(SeoRequest request, HttpContext context,
+            ITenantContext tenant, ISender sender, CancellationToken ct) =>
+            (await sender.Send(new StartSeoCommand(request, Caller.From(context, tenant)), ct)).ToAcceptedResult(j => $"jobs/{j.JobId}");
+    }
+}
+
+namespace soft.square.net.WebApi.Modules.Ai.Web.Jobs
+{
+    /// <summary>GET /jobs/{id}?after=n: the job's state and the text chunks after the n-th (catch-up after a gap or a reconnect).</summary>
+    public sealed class Get : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder jobs) =>
+            jobs.MapGet("/{id}", HandleAsync)
+                .RequirePermission(AiPermissions.Use)
+                .WithName("Ai_GetJob")
+                .WithSummary("A job of the caller's, with its streamed text after the given chunk.");
+
+        private static async Task<Results<Ok<JobView>, ProblemHttpResult>> HandleAsync(string id, ISender sender, CancellationToken ct, int after = 0) =>
+            (await sender.Send(new GetJobQuery(id, after), ct)).ToOkResult();
+    }
+
+    /// <summary>GET /jobs/{id}/result: the suggestions and issues of a finished job (409 while it runs).</summary>
+    public sealed class GetResult : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder jobs) =>
+            jobs.MapGet("/{id}/result", HandleAsync)
+                .RequirePermission(AiPermissions.Use)
+                .WithName("Ai_GetJobResult")
+                .WithSummary("The suggestions of a finished job.");
+
+        private static async Task<Results<Ok<AiJobResult>, ProblemHttpResult>> HandleAsync(string id, ISender sender, CancellationToken ct) =>
+            (await sender.Send(new GetJobResultQuery(id), ct)).ToOkResult();
+    }
+
+    /// <summary>POST /jobs/{id}/cancel: stop a job (the panel closing does this too).</summary>
+    public sealed class Cancel : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder jobs) =>
+            jobs.MapPost("/{id}/cancel", HandleAsync)
+                .RequirePermission(AiPermissions.Use)
+                .WithName("Ai_CancelJob")
+                .WithSummary("Stop one of the caller's jobs.");
+
+        private static async Task<Results<NoContent, ProblemHttpResult>> HandleAsync(string id, ISender sender, CancellationToken ct) =>
+            (await sender.Send(new CancelJobCommand(id), ct)).ToNoContentResult();
+    }
+}
+
+namespace soft.square.net.WebApi.Modules.Ai.Web.Providers
+{
+    /// <summary>The body of a version check (secret removal).</summary>
+    public sealed record VersionBody(int Version);
+
+    /// <summary>The body of a provider change: the version the caller read, and the fields.</summary>
+    public sealed record ProviderChange(int Version, ProviderFields Fields);
+
+    /// <summary>The body of a key change. The key is encrypted at once and never returned.</summary>
+    public sealed record SecretBody(int Version, string Secret);
+
+    /// <summary>GET /providers: the tenant's providers, without their keys.</summary>
+    public sealed class List : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder providers) =>
+            providers.MapGet("/", HandleAsync)
+                .RequirePermission(AiPermissions.Configure)
+                .WithName("Ai_ListProviders")
+                .WithSummary("The tenant's model providers (keys are never returned, only their last characters).");
+
+        private static async Task<Results<Ok<IReadOnlyList<ProviderDto>>, ProblemHttpResult>> HandleAsync(ISender sender, CancellationToken ct) =>
+            (await sender.Send(new ListProvidersQuery(), ct)).ToOkResult();
+    }
+
+    /// <summary>POST /providers: add a provider (its key is set separately).</summary>
+    public sealed class Create : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder providers) =>
+            providers.MapPost("/", HandleAsync)
+                .RequirePermission(AiPermissions.Configure)
+                .WithName("Ai_CreateProvider")
+                .WithSummary("Add a model provider.");
+
+        private static async Task<Results<Created<ProviderDto>, ProblemHttpResult>> HandleAsync(ProviderFields fields, ISender sender, CancellationToken ct) =>
+            (await sender.Send(new CreateProviderCommand(fields), ct)).ToCreatedResult(p => $"providers/{p.Id}");
+    }
+
+    /// <summary>PUT /providers/{id}: change a provider's fields (409 when it changed since the caller read it).</summary>
+    public sealed class Update : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder providers) =>
+            providers.MapPut("/{id:int}", HandleAsync)
+                .RequirePermission(AiPermissions.Configure)
+                .WithName("Ai_UpdateProvider")
+                .WithSummary("Change a model provider.");
+
+        private static async Task<Results<Ok<ProviderDto>, ProblemHttpResult>> HandleAsync(int id, ProviderChange change, ISender sender, CancellationToken ct) =>
+            (await sender.Send(new UpdateProviderCommand(id, change.Version, change.Fields), ct)).ToOkResult();
+    }
+
+    /// <summary>DELETE /providers/{id}: delete a provider; policies that named it go back to local.</summary>
+    public sealed class Delete : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder providers) =>
+            providers.MapDelete("/{id:int}", HandleAsync)
+                .RequirePermission(AiPermissions.Configure)
+                .WithName("Ai_DeleteProvider")
+                .WithSummary("Delete a model provider.");
+
+        private static async Task<Results<NoContent, ProblemHttpResult>> HandleAsync(int id, ISender sender, CancellationToken ct) =>
+            (await sender.Send(new DeleteProviderCommand(id), ct)).ToNoContentResult();
+    }
+
+    /// <summary>PUT /providers/{id}/secret: set or replace the API key (write-only).</summary>
+    public sealed class SetSecret : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder providers) =>
+            providers.MapPut("/{id:int}/secret", HandleAsync)
+                .RequirePermission(AiPermissions.Configure)
+                .WithName("Ai_SetProviderSecret")
+                .WithSummary("Set a provider's API key; it is encrypted and never returned.");
+
+        private static async Task<Results<Ok<ProviderDto>, ProblemHttpResult>> HandleAsync(int id, SecretBody body, ISender sender, CancellationToken ct) =>
+            (await sender.Send(new SetProviderSecretCommand(id, body.Version, body.Secret), ct)).ToOkResult();
+    }
+
+    /// <summary>POST /providers/{id}/secret/clear: remove the API key.</summary>
+    public sealed class ClearSecret : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder providers) =>
+            providers.MapPost("/{id:int}/secret/clear", HandleAsync)
+                .RequirePermission(AiPermissions.Configure)
+                .WithName("Ai_ClearProviderSecret")
+                .WithSummary("Remove a provider's API key.");
+
+        private static async Task<Results<Ok<ProviderDto>, ProblemHttpResult>> HandleAsync(int id, VersionBody body, ISender sender, CancellationToken ct) =>
+            (await sender.Send(new ClearProviderSecretCommand(id, body.Version), ct)).ToOkResult();
+    }
+
+    /// <summary>POST /providers/{id}/test: one tiny real call to the provider.</summary>
+    public sealed class Test : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder providers) =>
+            providers.MapPost("/{id:int}/test", HandleAsync)
+                .RequirePermission(AiPermissions.Configure)
+                .WithName("Ai_TestProvider")
+                .WithSummary("Check that a provider answers.");
+
+        private static async Task<Results<Ok<ProviderTestResult>, ProblemHttpResult>> HandleAsync(int id, ISender sender, CancellationToken ct) =>
+            (await sender.Send(new TestProviderCommand(id), ct)).ToOkResult();
+    }
+
+    /// <summary>POST /providers/default/test: one tiny real call to the operator's Ollama.</summary>
+    public sealed class TestDefault : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder providers) =>
+            providers.MapPost("/default/test", HandleAsync)
+                .RequirePermission(AiPermissions.Configure)
+                .WithName("Ai_TestDefaultProvider")
+                .WithSummary("Check that the default local model answers.");
+
+        private static async Task<Results<Ok<ProviderTestResult>, ProblemHttpResult>> HandleAsync(ISender sender, CancellationToken ct) =>
+            (await sender.Send(new TestProviderCommand(null), ct)).ToOkResult();
+    }
+}
+
+namespace soft.square.net.WebApi.Modules.Ai.Web.Settings
+{
+    /// <summary>GET /settings: the tenant's lock, budget and policies (every capability listed).</summary>
+    public sealed class Get : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder settings) =>
+            settings.MapGet("/", HandleAsync)
+                .RequirePermission(AiPermissions.Configure)
+                .WithName("Ai_GetSettings")
+                .WithSummary("The tenant's AI settings.");
+
+        private static async Task<Results<Ok<SettingsDto>, ProblemHttpResult>> HandleAsync(ISender sender, CancellationToken ct) =>
+            (await sender.Send(new GetSettingsQuery(), ct)).ToOkResult();
+    }
+
+    /// <summary>The body of PUT /settings.</summary>
+    public sealed record SettingsChange(int Version, bool LocalOnly, long? MonthlyExternalTokenBudget, IReadOnlyList<PolicyDto> Policies);
+
+    /// <summary>PUT /settings: save the tenant's settings (409 when they changed since the caller read them).</summary>
+    public sealed class Update : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder settings) =>
+            settings.MapPut("/", HandleAsync)
+                .RequirePermission(AiPermissions.Configure)
+                .WithName("Ai_UpdateSettings")
+                .WithSummary("Save the tenant's AI settings.");
+
+        private static async Task<Results<Ok<SettingsDto>, ProblemHttpResult>> HandleAsync(SettingsChange change, ISender sender, CancellationToken ct) =>
+            (await sender.Send(new UpdateSettingsCommand(change.Version, change.LocalOnly, change.MonthlyExternalTokenBudget, change.Policies), ct)).ToOkResult();
+    }
+}
+
+namespace soft.square.net.WebApi.Modules.Ai.Web.Usage
+{
+    /// <summary>GET /usage?year=&amp;month=: a month's usage by capability and model (default: this month).</summary>
+    public sealed class Get : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder usage) =>
+            usage.MapGet("/", HandleAsync)
+                .RequirePermission(AiPermissions.Configure)
+                .WithName("Ai_GetUsage")
+                .WithSummary("The tenant's AI usage in one month.");
+
+        private static async Task<Results<Ok<UsageSummary>, ProblemHttpResult>> HandleAsync(ISender sender, CancellationToken ct,
+            [FromQuery] int? year = null, [FromQuery] int? month = null) =>
+            (await sender.Send(new GetUsageQuery(year, month), ct)).ToOkResult();
+    }
+}

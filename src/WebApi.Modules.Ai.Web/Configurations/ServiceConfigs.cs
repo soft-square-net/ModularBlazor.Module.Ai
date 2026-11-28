@@ -1,27 +1,28 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using soft.square.net.WebApi.Contracts.Messaging;
 using soft.square.net.WebApi.Modules.Ai.Infrastructure;
 using soft.square.net.WebApi.Modules.Ai.UseCases;
-using soft.square.net.WebApi.Modules.Ai.UseCases.Notes.Events;
+using soft.square.net.WebApi.Modules.Ai.UseCases.Jobs;
+using soft.square.net.WebApi.Modules.Ai.UseCases.Routing;
+using soft.square.net.WebApi.Modules.Ai.UseCases.Seo;
 
 namespace soft.square.net.WebApi.Modules.Ai.Web.Configurations;
 
 public static class ServiceConfigs
 {
     /// <summary>
-    /// Everything the module registers, in the module's own container (never the host's): settings, data access, any
-    /// services the use cases share, and the mediator with every handler.
+    /// Everything the module registers, in the module's own container (never the host's): settings, infrastructure,
+    /// the router and the job starter (shared by the use cases), the capabilities (one per <c>Capabilities</c> key the
+    /// version can do), and the mediator with every handler.
     /// </summary>
     public static IServiceCollection AddServiceConfigs(this IServiceCollection services, IConfiguration settings)
     {
         services.Configure<AiOptions>(settings.GetSection("Ai"));
         services.AddInfrastructureServices();
 
-        // Services shared by several use cases go here (AddScoped<...>()); Mediator handlers need no registration.
-
-        // Integration event handlers, by event type pattern; the same patterns are the manifest's Subscriptions.
-        services.AddIntegrationHandler<NoteEditedLiveHandler>(AiEvents.AnyNoteEvent);
+        services.AddScoped<AiRouter>();
+        services.AddScoped<JobStarter>();
+        services.AddScoped<IAiCapability, SeoCapability>();
 
         services.AddMediatorSourceGen();
         return services;

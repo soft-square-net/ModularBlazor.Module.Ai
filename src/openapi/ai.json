@@ -1,8 +1,8 @@
 {
   "openapi": "3.1.1",
   "info": {
-    "title": "Ai",
-    "description": "Ai: notes per tenant (the template's example; replace with the module's own features).",
+    "title": "AI assistant",
+    "description": "The newsroom's AI assistant: suggestions (SEO first) from local models, with per-tenant providers, keys, policies and usage.",
     "version": "0.1.0"
   },
   "servers": [
@@ -11,30 +11,60 @@
     }
   ],
   "paths": {
-    "/api/ai/notes": {
+    "/api/ai/seo/optimize": {
+      "post": {
+        "tags": [
+          "SEO"
+        ],
+        "summary": "Start proposing a post's seo values (202 with the job id).",
+        "operationId": "Ai_OptimizeSeo",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SeoRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStarted"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/jobs/{id}": {
       "get": {
         "tags": [
-          "Notes"
+          "Jobs"
         ],
-        "summary": "One page of notes, newest first.",
-        "operationId": "Ai_ListNotes",
+        "summary": "A job of the caller's, with its streamed text after the given chunk.",
+        "operationId": "Ai_GetJob",
         "parameters": [
           {
-            "name": "page",
-            "in": "query",
+            "name": "id",
+            "in": "path",
+            "required": true,
             "schema": {
-              "type": "integer",
-              "format": "int32",
-              "default": 1
+              "type": "string"
             }
           },
           {
-            "name": "pageSize",
+            "name": "after",
             "in": "query",
             "schema": {
               "type": "integer",
               "format": "int32",
-              "default": 20
+              "default": 0
             }
           }
         ],
@@ -44,7 +74,86 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NotePage"
+                  "$ref": "#/components/schemas/JobView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/jobs/{id}/result": {
+      "get": {
+        "tags": [
+          "Jobs"
+        ],
+        "summary": "The suggestions of a finished job.",
+        "operationId": "Ai_GetJobResult",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiJobResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/jobs/{id}/cancel": {
+      "post": {
+        "tags": [
+          "Jobs"
+        ],
+        "summary": "Stop one of the caller's jobs.",
+        "operationId": "Ai_CancelJob",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/ai/providers": {
+      "get": {
+        "tags": [
+          "Providers"
+        ],
+        "summary": "The tenant's model providers (keys are never returned, only their last characters).",
+        "operationId": "Ai_ListProviders",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProviderDto"
+                  }
                 }
               }
             }
@@ -53,14 +162,15 @@
       },
       "post": {
         "tags": [
-          "Notes"
+          "Providers"
         ],
-        "operationId": "Ai_CreateNote",
+        "summary": "Add a model provider.",
+        "operationId": "Ai_CreateProvider",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/NewNote"
+                "$ref": "#/components/schemas/ProviderFields"
               }
             }
           },
@@ -72,7 +182,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NoteDto"
+                  "$ref": "#/components/schemas/ProviderDto"
                 }
               }
             }
@@ -80,91 +190,13 @@
         }
       }
     },
-    "/api/ai/notes/search": {
-      "get": {
-        "tags": [
-          "Notes"
-        ],
-        "summary": "Notes whose title or body contains the text (at least 2 characters), ignoring case.",
-        "operationId": "Ai_SearchNotes",
-        "parameters": [
-          {
-            "name": "text",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "page",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "default": 1
-            }
-          },
-          {
-            "name": "pageSize",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "default": 20
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/NotePage"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/ai/notes/{id}": {
-      "get": {
-        "tags": [
-          "Notes"
-        ],
-        "operationId": "Ai_GetNote",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "pattern": "^-?(?:0|[1-9]\\d*)$",
-              "type": "integer",
-              "format": "int32"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/NoteDto"
-                }
-              }
-            }
-          }
-        }
-      },
+    "/api/ai/providers/{id}": {
       "put": {
         "tags": [
-          "Notes"
+          "Providers"
         ],
-        "operationId": "Ai_EditNote",
+        "summary": "Change a model provider.",
+        "operationId": "Ai_UpdateProvider",
         "parameters": [
           {
             "name": "id",
@@ -181,7 +213,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/NoteEdit"
+                "$ref": "#/components/schemas/ProviderChange"
               }
             }
           },
@@ -193,7 +225,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NoteDto"
+                  "$ref": "#/components/schemas/ProviderDto"
                 }
               }
             }
@@ -202,9 +234,10 @@
       },
       "delete": {
         "tags": [
-          "Notes"
+          "Providers"
         ],
-        "operationId": "Ai_DeleteNote",
+        "summary": "Delete a model provider.",
+        "operationId": "Ai_DeleteProvider",
         "parameters": [
           {
             "name": "id",
@@ -212,15 +245,6 @@
             "required": true,
             "schema": {
               "pattern": "^-?(?:0|[1-9]\\d*)$",
-              "type": "integer",
-              "format": "int32"
-            }
-          },
-          {
-            "name": "version",
-            "in": "query",
-            "required": true,
-            "schema": {
               "type": "integer",
               "format": "int32"
             }
@@ -232,21 +256,253 @@
           }
         }
       }
+    },
+    "/api/ai/providers/{id}/secret": {
+      "put": {
+        "tags": [
+          "Providers"
+        ],
+        "summary": "Set a provider's API key; it is encrypted and never returned.",
+        "operationId": "Ai_SetProviderSecret",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecretBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/providers/{id}/secret/clear": {
+      "post": {
+        "tags": [
+          "Providers"
+        ],
+        "summary": "Remove a provider's API key.",
+        "operationId": "Ai_ClearProviderSecret",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/providers/{id}/test": {
+      "post": {
+        "tags": [
+          "Providers"
+        ],
+        "summary": "Check that a provider answers.",
+        "operationId": "Ai_TestProvider",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderTestResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/providers/default/test": {
+      "post": {
+        "tags": [
+          "Providers"
+        ],
+        "summary": "Check that the default local model answers.",
+        "operationId": "Ai_TestDefaultProvider",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderTestResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/settings": {
+      "get": {
+        "tags": [
+          "Settings"
+        ],
+        "summary": "The tenant's AI settings.",
+        "operationId": "Ai_GetSettings",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Settings"
+        ],
+        "summary": "Save the tenant's AI settings.",
+        "operationId": "Ai_UpdateSettings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/usage": {
+      "get": {
+        "tags": [
+          "Usage"
+        ],
+        "summary": "The tenant's AI usage in one month.",
+        "operationId": "Ai_GetUsage",
+        "parameters": [
+          {
+            "name": "year",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "month",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageSummary"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
-      "NewNote": {
+      "AiIssue": {
         "required": [
-          "title",
-          "body"
+          "code",
+          "message"
         ],
         "type": "object",
         "properties": {
-          "title": {
+          "code": {
             "type": "string"
           },
-          "body": {
+          "message": {
+            "type": "string"
+          },
+          "path": {
             "type": [
               "null",
               "string"
@@ -254,13 +510,275 @@
           }
         }
       },
-      "NoteDto": {
+      "AiJobResult": {
+        "required": [
+          "patches",
+          "issues",
+          "servedBy",
+          "note"
+        ],
+        "type": "object",
+        "properties": {
+          "patches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SuggestionPatch"
+            }
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiIssue"
+            }
+          },
+          "servedBy": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "JobStarted": {
+        "required": [
+          "jobId",
+          "capability",
+          "servedBy",
+          "note"
+        ],
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string"
+          },
+          "capability": {
+            "type": "string"
+          },
+          "servedBy": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "JobView": {
         "required": [
           "id",
-          "title",
-          "body",
-          "createdBy",
+          "capability",
+          "status",
+          "chunks",
+          "last",
+          "error",
+          "servedBy",
           "createdAt",
+          "finishedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "capability": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "chunks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "last": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "error": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "servedBy": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finishedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "JsonElement": { },
+      "KeywordCandidate": {
+        "required": [
+          "label",
+          "culture"
+        ],
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "culture": {
+            "type": "string"
+          }
+        }
+      },
+      "KeywordsPatch": {
+        "required": [
+          "conceptIds",
+          "candidates"
+        ],
+        "type": "object",
+        "properties": {
+          "conceptIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KeywordCandidate"
+            }
+          }
+        }
+      },
+      "LayoutOp": {
+        "required": [
+          "op",
+          "path"
+        ],
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "token": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "value": { }
+        }
+      },
+      "LayoutPatch": {
+        "required": [
+          "view",
+          "ops"
+        ],
+        "type": "object",
+        "properties": {
+          "view": {
+            "type": "string"
+          },
+          "ops": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LayoutOp"
+            }
+          }
+        }
+      },
+      "PlacementPatch": {
+        "required": [
+          "regionId",
+          "contentId"
+        ],
+        "type": "object",
+        "properties": {
+          "regionId": {
+            "type": "string"
+          },
+          "contentId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "PolicyDto": {
+        "required": [
+          "capability",
+          "mode",
+          "localProviderId",
+          "externalProviderId"
+        ],
+        "type": "object",
+        "properties": {
+          "capability": {
+            "type": "string"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/RoutingMode"
+          },
+          "localProviderId": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "externalProviderId": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "ProviderChange": {
+        "required": [
+          "version",
+          "fields"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "fields": {
+            "$ref": "#/components/schemas/ProviderFields"
+          }
+        }
+      },
+      "ProviderDto": {
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "endpoint",
+          "region",
+          "chatModel",
+          "structuredModel",
+          "enabled",
+          "local",
+          "available",
+          "hasSecret",
+          "secretHint",
+          "secretSetAt",
           "updatedAt",
           "version"
         ],
@@ -270,17 +788,53 @@
             "type": "integer",
             "format": "int32"
           },
-          "title": {
+          "name": {
             "type": "string"
           },
-          "body": {
+          "kind": {
             "type": "string"
           },
-          "createdBy": {
+          "endpoint": {
             "type": "string"
           },
-          "createdAt": {
-            "type": "string",
+          "region": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "chatModel": {
+            "type": "string"
+          },
+          "structuredModel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "local": {
+            "type": "boolean"
+          },
+          "available": {
+            "type": "boolean"
+          },
+          "hasSecret": {
+            "type": "boolean"
+          },
+          "secretHint": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "secretSetAt": {
+            "type": [
+              "null",
+              "string"
+            ],
             "format": "date-time"
           },
           "updatedAt": {
@@ -293,22 +847,73 @@
           }
         }
       },
-      "NoteEdit": {
+      "ProviderFields": {
         "required": [
-          "version",
-          "title",
-          "body"
+          "name",
+          "kind",
+          "endpoint",
+          "region",
+          "chatModel",
+          "structuredModel",
+          "enabled"
         ],
         "type": "object",
         "properties": {
-          "version": {
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "endpoint": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "region": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "chatModel": {
+            "type": "string"
+          },
+          "structuredModel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ProviderTestResult": {
+        "required": [
+          "ok",
+          "durationMs",
+          "model",
+          "error"
+        ],
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "durationMs": {
             "type": "integer",
             "format": "int32"
           },
-          "title": {
-            "type": "string"
+          "model": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
-          "body": {
+          "error": {
             "type": [
               "null",
               "string"
@@ -316,30 +921,316 @@
           }
         }
       },
-      "NotePage": {
+      "RoutingMode": {
+        "type": "integer"
+      },
+      "SecretBody": {
         "required": [
-          "items",
-          "page",
-          "pageSize",
-          "total"
+          "version",
+          "secret"
         ],
         "type": "object",
         "properties": {
-          "items": {
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "secret": {
+            "type": "string"
+          }
+        }
+      },
+      "SeoRequest": {
+        "required": [
+          "postId",
+          "culture"
+        ],
+        "type": "object",
+        "properties": {
+          "postId": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "culture": {
+            "type": "string"
+          }
+        }
+      },
+      "SettingsChange": {
+        "required": [
+          "version",
+          "localOnly",
+          "monthlyExternalTokenBudget",
+          "policies"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "localOnly": {
+            "type": "boolean"
+          },
+          "monthlyExternalTokenBudget": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
+          },
+          "policies": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/NoteDto"
+              "$ref": "#/components/schemas/PolicyDto"
+            }
+          }
+        }
+      },
+      "SettingsDto": {
+        "required": [
+          "localOnly",
+          "monthlyExternalTokenBudget",
+          "externalTokensThisMonth",
+          "policies",
+          "defaultLocalModel",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "localOnly": {
+            "type": "boolean"
+          },
+          "monthlyExternalTokenBudget": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
+          },
+          "externalTokensThisMonth": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "policies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PolicyDto"
             }
           },
-          "page": {
+          "defaultLocalModel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "SuggestionPatch": {
+        "required": [
+          "id",
+          "target",
+          "postId",
+          "baseVersion"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          },
+          "postId": {
             "type": "integer",
             "format": "int32"
           },
-          "pageSize": {
+          "baseVersion": {
             "type": "integer",
             "format": "int32"
           },
-          "total": {
+          "values": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ValuesPatch"
+              }
+            ]
+          },
+          "layout": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LayoutPatch"
+              }
+            ]
+          },
+          "placement": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PlacementPatch"
+              }
+            ]
+          },
+          "keywords": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/KeywordsPatch"
+              }
+            ]
+          },
+          "rationale": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "confidence": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          }
+        }
+      },
+      "UsageLine": {
+        "required": [
+          "capability",
+          "providerKind",
+          "model",
+          "external",
+          "calls",
+          "failed",
+          "inputTokens",
+          "outputTokens",
+          "averageMs"
+        ],
+        "type": "object",
+        "properties": {
+          "capability": {
+            "type": "string"
+          },
+          "providerKind": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "external": {
+            "type": "boolean"
+          },
+          "calls": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "failed": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "inputTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "outputTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "averageMs": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "UsageSummary": {
+        "required": [
+          "year",
+          "month",
+          "lines",
+          "externalTokens"
+        ],
+        "type": "object",
+        "properties": {
+          "year": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "month": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UsageLine"
+            }
+          },
+          "externalTokens": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ValuesPatch": {
+        "required": [
+          "group",
+          "nodeId",
+          "fieldKey",
+          "fieldVersion",
+          "culture",
+          "set",
+          "current"
+        ],
+        "type": "object",
+        "properties": {
+          "group": {
+            "type": "string"
+          },
+          "nodeId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fieldKey": {
+            "type": "string"
+          },
+          "fieldVersion": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "culture": {
+            "type": "string"
+          },
+          "set": {
+            "$ref": "#/components/schemas/JsonElement"
+          },
+          "current": {
+            "$ref": "#/components/schemas/JsonElement"
+          }
+        }
+      },
+      "VersionBody": {
+        "required": [
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
             "type": "integer",
             "format": "int32"
           }
@@ -377,7 +1268,19 @@
   ],
   "tags": [
     {
-      "name": "Notes"
+      "name": "SEO"
+    },
+    {
+      "name": "Jobs"
+    },
+    {
+      "name": "Providers"
+    },
+    {
+      "name": "Settings"
+    },
+    {
+      "name": "Usage"
     }
   ]
 }

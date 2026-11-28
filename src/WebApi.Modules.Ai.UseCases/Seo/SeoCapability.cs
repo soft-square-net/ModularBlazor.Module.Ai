@@ -1,0 +1,155 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Options;
+using soft.square.net.WebApi.Modules.Ai.Core;
+using soft.square.net.WebApi.Modules.Ai.UseCases.Jobs;
+using soft.square.net.WebApi.Modules.Ai.UseCases.Patches;
+
+namespace soft.square.net.WebApi.Modules.Ai.UseCases.Seo;
+
+/// <summary>The body of <c>POST /seo/optimize</c>: the post, and the language to write in (<c>ar</c> or <c>en</c>).</summary>
+public sealed record SeoRequest(int PostId, string Culture);
+
+/// <summary>
+/// Proposes the values of a post's <c>seo</c> value group:
+/// <list type="number">
+/// <item>reads the post from Content and its root field's content schema from DynamicFields (as the caller);</item>
+/// <item>takes the schema of the <c>seo</c> group only (<see cref="GroupSchema"/>) and asks the model for exactly that,
+/// as structured output (the provider constrains the answer to the schema);</item>
+/// <item>puts the proposal into the post's root values and lets DynamicFields check them (Tier 0); when the check finds
+/// issues in the seo values, asks once more with the issues;</item>
+/// <item>returns a <c>values</c> patch with the proposal and the current values (for the diff), and any issues left.</item>
+/// </list>
+/// Nothing is written: the editor applies the patch in DynamicFields' editor, which saves a new revision through Content.
+/// </summary>
+public sealed class SeoCapability(IPostReader posts, IFieldCatalog fields, IOptions<AiOptions> options) : IAiCapability
+{
+    private const int MaxAttempts = 2;
+
+    public string Key => Capabilities.Seo;
+
+    public ModelPriority Priority => ModelPriority.Structured;
+
+    public async Task<CapabilityOutcome> RunAsync(CapabilityRun run, CancellationToken ct)
+    {
+        var request = run.Request.Deserialize<SeoRequest>(JsonSerializerOptions.Web)
+                      ?? throw new CapabilityException("The request is empty.");
+        var culture = string.IsNullOrWhiteSpace(request.Culture) ? "ar" : request.Culture.Trim().ToLowerInvariant();
+
+        var post = await posts.GetAsync(request.PostId, run.Caller, ct)
+                   ?? throw new CapabilityException($"Post {request.PostId} was not found, or you may not see it.");
+        var schema = await fields.ContentSchemaAsync(post.FieldKey, post.FieldVersion, run.Caller, ct)
+                     ?? throw new CapabilityException($"The post's field '{post.FieldKey}' v{post.FieldVersion} is not published in DynamicFields.");
+        if (GroupSchema.Extract(schema, GroupSchema.SeoGroup) is not { } group)
+            return new CapabilityOutcome([], [new AiIssue("no-seo-group", $"Posts of kind '{post.FieldKey}' have no search and sharing (seo) values.")]);
+
+        var current = GroupSchema.Pick(post.RootContent, group.Keys);
+        var messages = SeoPrompt.Build(post, current, group.Schema, culture, options.Value.MaxContextChars).ToList();
+        var chatOptions = new ChatOptions
+        {
+            ResponseFormat = ChatResponseFormat.ForJsonSchema(JsonSerializer.SerializeToElement(group.Schema), "seo_values",
+                "The search and sharing values of a news post."),
+            Temperature = 0.3f,
+            MaxOutputTokens = 1024
+        };
+
+        JsonObject? proposal = null;
+        IReadOnlyList<FieldIssue> issues = [];
+        for (var attempt = 1; attempt <= MaxAttempts; attempt++)
+        {
+            if (attempt > 1) run.Output.Append("\n");
+            var answer = await AskAsync(run, messages, chatOptions, ct);
+            proposal = Parse(answer, group.Keys);
+            if (proposal is null)
+            {
+                issues = [new FieldIssue("/content", "The model's answer was not a JSON object.")];
+                messages.Add(new ChatMessage(ChatRole.Assistant, answer));
+                messages.Add(SeoPrompt.Repair(issues));
+                continue;
+            }
+
+            var merged = GroupSchema.Merge(post.RootContent, proposal, group.Keys);
+            issues = OnlyAbout(await fields.ValidateAsync(post.FieldKey, post.FieldVersion, merged, post.RootStyle, run.Caller, ct), group.Keys);
+            if (issues.Count == 0) break;
+            messages.Add(new ChatMessage(ChatRole.Assistant, answer));
+            messages.Add(SeoPrompt.Repair(issues));
+        }
+
+        var left = issues.Select(i => new AiIssue("invalid", i.Message, i.Path)).ToList();
+        if (proposal is null) return new CapabilityOutcome([], left, Invalid: true);
+
+        var patch = new SuggestionPatch(
+            Id: Guid.NewGuid().ToString("N"),
+            Target: PatchTargets.Values,
+            PostId: post.Id,
+            BaseVersion: post.Version,
+            Values: new ValuesPatch(GroupSchema.SeoGroup, NodeId: null, post.FieldKey, post.FieldVersion, culture,
+                JsonSerializer.SerializeToElement(proposal), JsonSerializer.SerializeToElement(current)),
+            Rationale: left.Count == 0 ? null : "Some values still fail DynamicFields' check; edit them before saving.");
+        return new CapabilityOutcome([patch], left, Invalid: left.Count > 0);
+    }
+
+    private static async Task<string> AskAsync(CapabilityRun run, IReadOnlyList<ChatMessage> messages, ChatOptions chatOptions, CancellationToken ct)
+    {
+        var text = new StringBuilder();
+        await foreach (var update in run.Chat.GetStreamingResponseAsync(messages, chatOptions, ct))
+        {
+            if (update.Text is { Length: > 0 } chunk)
+            {
+                text.Append(chunk);
+                run.Output.Append(chunk);
+            }
+
+            foreach (var usage in update.Contents.OfType<UsageContent>()) run.Usage.Add(usage.Details);
+        }
+
+        return text.ToString();
+    }
+
+    /// <summary>The answer as a JSON object with only the group's keys; null when it is not one (code fences are tolerated).</summary>
+    public static JsonObject? Parse(string answer, IReadOnlyList<string> keys)
+    {
+        var text = answer.Trim();
+        if (text.StartsWith("```", StringComparison.Ordinal))
+        {
+            var start = text.IndexOf('\n');
+            var end = text.LastIndexOf("```", StringComparison.Ordinal);
+            text = start >= 0 && end > start ? text[(start + 1)..end].Trim() : text.Trim('`');
+        }
+
+        try
+        {
+            if (JsonNode.Parse(text) is not JsonObject parsed) return null;
+            var picked = new JsonObject();
+            foreach (var key in keys)
+                if (parsed.TryGetPropertyValue(key, out var value))
+                    picked[key] = value?.DeepClone();
+            return picked;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The issues about the group's values (<c>/content/{key}...</c>); issues elsewhere in the post are not the suggestion's.</summary>
+    public static IReadOnlyList<FieldIssue> OnlyAbout(IReadOnlyList<FieldIssue> issues, IReadOnlyList<string> keys) =>
+        [.. issues.Where(i => keys.Any(k => i.Path == $"/content/{k}" || i.Path.StartsWith($"/content/{k}/", StringComparison.Ordinal)))];
+}
+
+/// <summary>POST /seo/optimize: start an SEO job for a post (202 with the job id; the suggestion arrives with <c>ai.done</c>).</summary>
+public sealed record StartSeoCommand(SeoRequest Request, CallerCredentials Caller) : ICommand<Result<JobStarted>>;
+
+public sealed class StartSeoHandler(JobStarter starter) : ICommandHandler<StartSeoCommand, Result<JobStarted>>
+{
+    public async ValueTask<Result<JobStarted>> Handle(StartSeoCommand command, CancellationToken ct)
+    {
+        if (command.Request.PostId <= 0)
+            return Result<JobStarted>.Invalid(new ValidationError(nameof(SeoRequest.PostId), "Name the post."));
+        if (command.Request.Culture is not ({ Length: 2 } or { Length: 5 }))
+            return Result<JobStarted>.Invalid(new ValidationError(nameof(SeoRequest.Culture), "The culture is a language code such as 'ar' or 'en'."));
+        return await starter.StartAsync(Capabilities.Seo, command.Request, command.Caller, ct);
+    }
+}

@@ -6,12 +6,23 @@ namespace soft.square.net.WebApi.Modules.Ai.UseCases;
 /// </summary>
 public static class AiPermissions
 {
-    public const string Read = "ai.read";
-    public const string Write = "ai.write";
+    /// <summary>Ask the assistant for suggestions (SEO, compose, analysis, keywords).</summary>
+    public const string Use = "ai.use";
+
+    /// <summary>Send a request to an external provider on purpose ("Deep review"); the tenant's policy must allow it too.</summary>
+    public const string Escalate = "ai.escalate";
+
+    /// <summary>Manage the tenant's providers, keys, policies, the local-only lock and the budget; see usage.</summary>
+    public const string Configure = "ai.configure";
+
+    /// <summary>See the tenant's opt-in behavior statistics (A5).</summary>
+    public const string BehaviorRead = "ai.behavior.read";
 
     public static IReadOnlyList<PermissionDefinition> All { get; } =
     [
-        new(Read, "Read and search notes."),
-        new(Write, "Create, edit and delete notes.")
+        new(Use, "Ask the assistant for suggestions."),
+        new(Escalate, "Send a request to an external provider on purpose, where the tenant's policy allows it."),
+        new(Configure, "Manage AI providers, API keys, policies and the budget, and see usage."),
+        new(BehaviorRead, "See the tenant's opt-in studio behavior statistics.")
     ];
 }

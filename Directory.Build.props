@@ -18,5 +18,10 @@
   <PropertyGroup>
     <ArdalisResultVersion>10.1.0</ArdalisResultVersion>
     <MediatorVersion>3.0.2</MediatorVersion>
+    <!-- Microsoft.Extensions.AI: IChatClient and its middleware. 10.8.x needs Microsoft.Extensions.* 10.0.10, which every
+         .NET 10 runtime from 10.0.10 on provides (the host's), so no framework assembly is copied into the module. -->
+    <MicrosoftExtensionsAiVersion>10.8.0</MicrosoftExtensionsAiVersion>
+    <!-- IChatClient over Ollama's own API (structured output with a JSON schema, streaming, token usage). -->
+    <OllamaSharpVersion>5.5.2</OllamaSharpVersion>
   </PropertyGroup>
 </Project>

@@ -1,5 +1,4 @@
 using Carter;
-using Notes = soft.square.net.WebApi.Modules.Ai.Web.Notes;
 
 namespace soft.square.net.WebApi.Modules.Ai.Web;
 
@@ -12,14 +11,30 @@ public sealed class AiRoutes : ICarterModule
 {
     public void AddRoutes(IEndpointRouteBuilder app)
     {
-        // Problem details for domain rules and lost races, on the module's own group (module code, unloads with it).
-        var notes = app.MapGroup("/notes").WithTags("Notes").AddEndpointFilter<AiProblemsFilter>();
+        // Problem details for domain rules and lost races, on the module's own groups (module code, unloads with it).
+        var seo = app.MapGroup("/seo").WithTags("SEO").AddEndpointFilter<AiProblemsFilter>();
+        Seo.Optimize.Map(seo);
 
-        Notes.List.Map(notes);
-        Notes.Search.Map(notes);
-        Notes.GetById.Map(notes);
-        Notes.Create.Map(notes);
-        Notes.Edit.Map(notes);
-        Notes.Delete.Map(notes);
+        var jobs = app.MapGroup("/jobs").WithTags("Jobs").AddEndpointFilter<AiProblemsFilter>();
+        Jobs.Get.Map(jobs);
+        Jobs.GetResult.Map(jobs);
+        Jobs.Cancel.Map(jobs);
+
+        var providers = app.MapGroup("/providers").WithTags("Providers").AddEndpointFilter<AiProblemsFilter>();
+        Providers.List.Map(providers);
+        Providers.Create.Map(providers);
+        Providers.Update.Map(providers);
+        Providers.Delete.Map(providers);
+        Providers.SetSecret.Map(providers);
+        Providers.ClearSecret.Map(providers);
+        Providers.Test.Map(providers);
+        Providers.TestDefault.Map(providers);
+
+        var settings = app.MapGroup("/settings").WithTags("Settings").AddEndpointFilter<AiProblemsFilter>();
+        Settings.Get.Map(settings);
+        Settings.Update.Map(settings);
+
+        var usage = app.MapGroup("/usage").WithTags("Usage").AddEndpointFilter<AiProblemsFilter>();
+        Usage.Get.Map(usage);
     }
 }
