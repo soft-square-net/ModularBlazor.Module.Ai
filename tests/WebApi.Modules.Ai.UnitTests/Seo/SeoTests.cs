@@ -239,8 +239,60 @@ public sealed class SeoCapabilityTests
         outcome.Patches.Select(p => p.Target).ShouldBe([PatchTargets.Values]);
     }
 
-    private static SeoCapability Capability(Catalog fields) =>
-        new(new Reader(), fields, Options.Create(new AiOptions()));
+    [Fact]
+    public async Task Keyword_names_carry_the_concepts_Keywords_matched_but_none_is_chosen()
+    {
+        var matcher = new Matcher([
+            new TermMatch("Alexandria", true, [new ConceptMatch(41, "Alexandria", "Place", "alexandria", 1.0)]),
+            new TermMatch("Floods", false, [new ConceptMatch(9, "Flood", "Thing", "flood", 0.8)])
+        ]);
+        var run = Run(new ScriptedChat("""{ "description": "Heavy rain flooded Alexandria's streets on Monday.", "keywordLabels": ["Alexandria", "Floods"] }"""));
+
+        var outcome = await Capability(new Catalog(), matcher).RunAsync(run, CancellationToken.None);
+
+        matcher.Asked.Single().Terms.ShouldBe(["Alexandria", "Floods"]);
+        matcher.Asked.Single().Language.ShouldBe("en");
+        matcher.Callers.Single().TenantId.ShouldBe("acme");
+
+        var keywords = outcome.Patches.Single(p => p.Target == PatchTargets.Keywords).Keywords!;
+        keywords.Matched.ShouldBeTrue();
+        keywords.ConceptIds.ShouldBeEmpty();
+        keywords.Fields.ShouldNotBeNull().ShouldBe([new KeywordValue("keywords", true)]);
+        keywords.Candidates[0].Exact.ShouldBeTrue();
+        keywords.Candidates[0].Matches!.Single().Id.ShouldBe(41);
+        keywords.Candidates[1].Exact.ShouldBeFalse();
+        keywords.Candidates[1].Matches!.Single().Name.ShouldBe("Flood");
+    }
+
+    [Fact]
+    public async Task Without_Keywords_the_names_stay_hints()
+    {
+        var run = Run(new ScriptedChat("""{ "description": "Heavy rain flooded Alexandria's streets on Monday.", "keywordLabels": ["Alexandria"] }"""));
+
+        var outcome = await Capability(new Catalog(), new Matcher(null)).RunAsync(run, CancellationToken.None);
+
+        outcome.Invalid.ShouldBeFalse();
+        var keywords = outcome.Patches.Single(p => p.Target == PatchTargets.Keywords).Keywords!;
+        keywords.Matched.ShouldBeFalse();
+        keywords.Candidates.Single().Label.ShouldBe("Alexandria");
+        keywords.Candidates.Single().Matches.ShouldBeNull();
+    }
+
+    private static SeoCapability Capability(Catalog fields, IKeywordMatcher? keywords = null) =>
+        new(new Reader(), fields, keywords ?? new Matcher(null), Options.Create(new AiOptions()));
+
+    private sealed class Matcher(IReadOnlyList<TermMatch>? answer) : IKeywordMatcher
+    {
+        public List<ConceptMatchRequest> Asked { get; } = [];
+        public List<CallerCredentials> Callers { get; } = [];
+
+        public Task<IReadOnlyList<TermMatch>?> MatchAsync(ConceptMatchRequest request, CallerCredentials caller, CancellationToken ct)
+        {
+            Asked.Add(request);
+            Callers.Add(caller);
+            return Task.FromResult(answer);
+        }
+    }
 
     private static CapabilityRun Run(IChatClient chat) => new(
         new AiJob("j1", "acme", "u1", "seo", new RouteDecision("ollama", null, "http://ollama:11434", "qwen3:8b", false, null, null), TestClock.Start),
@@ -287,5 +339,91 @@ public sealed class SeoCapabilityTests
         public object? GetService(Type serviceType, object? serviceKey = null) => null;
 
         public void Dispose() { }
+    }
+}
+
+public sealed class KeywordMatchingTests
+{
+    private static KeywordCandidate C(string label) => new(label, "ar");
+
+    [Fact]
+    public void The_request_has_each_name_once_trimmed_and_at_most_twenty()
+    {
+        var candidates = new[] { C(" القاهرة "), C("القاهرة"), C("Cairo"), C("cairo"), C("  ") }
+            .Concat(Enumerable.Range(1, 30).Select(i => C($"t{i}"))).ToList();
+
+        var request = KeywordMatching.Request(candidates, "ar")!;
+
+        request.Language.ShouldBe("ar");
+        request.Type.ShouldBeNull();
+        request.Terms.Count.ShouldBe(KeywordMatching.MaxTerms);
+        request.Terms.Take(3).ShouldBe(["القاهرة", "Cairo", "t1"]);
+    }
+
+    [Fact]
+    public void No_names_means_no_request()
+    {
+        KeywordMatching.Request([C(" ")], "ar").ShouldBeNull();
+        KeywordMatching.Request([], "ar").ShouldBeNull();
+    }
+
+    [Fact]
+    public void Matches_go_back_to_their_names_best_first_and_none_is_chosen()
+    {
+        IReadOnlyList<KeywordValue> fields = [new("keywords", true)];
+        var answer = new[]
+        {
+            new TermMatch("القاهرة", true, [new ConceptMatch(3, "القاهرة الكبرى", "Place", "greater-cairo", 0.7), new ConceptMatch(2, "القاهرة", "Place", "cairo", 1.0)]),
+            new TermMatch("فيضانات", false, []),
+            new TermMatch("Ghost", true, [])
+        };
+
+        var patch = KeywordMatching.Apply([C("القاهرة"), C("فيضانات"), C("Ghost"), C("Unasked")], fields, answer);
+
+        patch.Matched.ShouldBeTrue();
+        patch.ConceptIds.ShouldBeEmpty();
+        patch.Fields.ShouldBe(fields);
+        patch.Candidates[0].Exact.ShouldBeTrue();
+        patch.Candidates[0].Matches!.Select(m => m.Id).ShouldBe([2, 3]);
+        patch.Candidates[1].Matches!.ShouldBeEmpty();
+        patch.Candidates[1].Exact.ShouldBeFalse();
+        patch.Candidates[2].Exact.ShouldBeFalse(); // exact with nothing to show is not exact
+        patch.Candidates[3].Matches!.ShouldBeEmpty();
+        patch.Candidates.Select(c => c.Culture).ShouldAllBe(c => c == "ar");
+    }
+
+    [Fact]
+    public void At_most_five_matches_per_name()
+    {
+        var many = Enumerable.Range(1, 8).Select(i => new ConceptMatch(i, $"n{i}", null, null, i / 10.0)).ToList();
+
+        var patch = KeywordMatching.Apply([C("n")], [], [new TermMatch("n", false, many)]);
+
+        patch.Candidates.Single().Matches!.Select(m => m.Id).ShouldBe([8, 7, 6, 5, 4]);
+    }
+
+    [Fact]
+    public void Keywords_missing_keeps_the_names_as_they_are()
+    {
+        var candidates = new[] { C("القاهرة") };
+
+        var patch = KeywordMatching.Apply(candidates, [new KeywordValue("keywords", true)], null);
+
+        patch.Matched.ShouldBeFalse();
+        patch.Candidates.ShouldBe(candidates);
+        patch.ConceptIds.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Fields_say_whether_a_Keyword_value_is_a_list()
+    {
+        var schema = JsonDocument.Parse("""
+            { "properties": {
+                "keywords": { "type": "array", "items": { "type": "string", "x-reference": "keyword" } },
+                "mainTopic": { "type": "string", "x-reference": "keyword" } } }
+            """).RootElement;
+
+        KeywordMatching.Fields(schema, ["keywords", "mainTopic"])
+            .ShouldBe([new KeywordValue("keywords", true), new KeywordValue("mainTopic", false)]);
     }
 }

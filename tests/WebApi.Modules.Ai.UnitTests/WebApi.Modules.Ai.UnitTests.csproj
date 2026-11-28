@@ -6,6 +6,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\WebApi.Modules.Ai.Core\WebApi.Modules.Ai.Core.csproj" />
     <ProjectReference Include="..\..\src\WebApi.Modules.Ai.UseCases\WebApi.Modules.Ai.UseCases.csproj" />
+    <!-- The API client, for the Assistant panel's helpers that are plain code (KeywordChoices). -->
+    <ProjectReference Include="..\..\src\WebApi.Modules.Ai.Client\WebApi.Modules.Ai.Client.csproj" />
   </ItemGroup>
 
 </Project>

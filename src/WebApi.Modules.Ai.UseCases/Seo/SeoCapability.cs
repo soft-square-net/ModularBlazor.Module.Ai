@@ -21,13 +21,15 @@ public sealed record SeoRequest(int PostId, string Culture);
 /// <item>puts the proposal into the post's root values and lets DynamicFields check them (Tier 0); when the check finds
 /// issues in the seo values, asks once more with the issues;</item>
 /// <item>returns a <c>values</c> patch with the proposal and the current values (for the diff), a <c>keywords</c> patch
-/// of candidate names when the group has Keyword values, and any issues left.</item>
+/// of candidate names when the group has Keyword values, each with the concepts Keywords matched to it
+/// (<c>POST /api/keywords/concepts/match</c>, as the caller; without Keywords the names stay hints), and any issues
+/// left.</item>
 /// </list>
 /// Values that are chosen, not written (keywords, files, categories, lookups), are never in the model's answer: the editor
 /// chooses them with their lookup in DynamicFields' editor. Nothing is written: the editor applies the patch in that
 /// editor, and the panel saves it through Content.
 /// </summary>
-public sealed class SeoCapability(IPostReader posts, IFieldCatalog fields, IOptions<AiOptions> options) : IAiCapability
+public sealed class SeoCapability(IPostReader posts, IFieldCatalog fields, IKeywordMatcher keywords, IOptions<AiOptions> options) : IAiCapability
 {
     private const int MaxAttempts = 2;
 
@@ -104,13 +106,22 @@ public sealed class SeoCapability(IPostReader posts, IFieldCatalog fields, IOpti
 
         var labels = GroupSchema.Labels(answer);
         if (group.KeywordKeys.Count > 0 && labels.Count > 0)
+        {
+            IReadOnlyList<KeywordCandidate> candidates = [.. labels.Select(l => new KeywordCandidate(l, culture))];
+            var matches = KeywordMatching.Request(candidates, culture) is { } match
+                ? await keywords.MatchAsync(match, run.Caller, ct)
+                : null;
+            var keywordsPatch = KeywordMatching.Apply(candidates, KeywordMatching.Fields(schema, group.KeywordKeys), matches);
             patches.Add(new SuggestionPatch(
                 Id: Guid.NewGuid().ToString("N"),
                 Target: PatchTargets.Keywords,
                 PostId: post.Id,
                 BaseVersion: post.Version,
-                Keywords: new KeywordsPatch([], [.. labels.Select(l => new KeywordCandidate(l, culture))]),
-                Rationale: "Names to look for with the Keywords lookup; the editor chooses the concepts."));
+                Keywords: keywordsPatch,
+                Rationale: keywordsPatch.Matched
+                    ? "Names, with the concepts Keywords found for them; the editor chooses the concepts."
+                    : "Names to look for with the Keywords picker; the editor chooses the concepts."));
+        }
 
         return new CapabilityOutcome(patches, left, Invalid: left.Count > 0);
     }
