@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The SEO eval: runs the module's own SeoCapability (prompt, JSON schema, parsing, the repair retry) over the posts in
+    eval/data against an Ollama model, and scores the answers (schema pass rate, length rules, keyword overlap with
+    the references, latency). Not part of the module: a console tool for choosing the default local model.
+    How to run it: eval/README.md.
+  -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <ModularBlazorPlatformVersion Condition="'$(ModularBlazorPlatformVersion)' == ''">1.0.0-preview.8</ModularBlazorPlatformVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\WebApi.Modules.Ai.UseCases\WebApi.Modules.Ai.UseCases.csproj" />
+    <PackageReference Include="OllamaSharp" Version="$(OllamaSharpVersion)" />
+    <!-- Host-shared at run time in the platform; a console has no host, so it brings them itself (as the tests do). -->
+    <PackageReference Include="soft.square.net.WebApi.Contracts" Version="$(ModularBlazorPlatformVersion)" />
+    <PackageReference Include="soft.square.net.WebApi.SharedKernel" Version="$(ModularBlazorPlatformVersion)" />
+    <PackageReference Include="Ardalis.Specification" Version="9.3.1" />
+  </ItemGroup>
+
+</Project>

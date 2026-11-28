@@ -4,6 +4,9 @@ This module follows [Ardalis Clean Architecture](https://github.com/ardalis/Clea
 ModularBlazor runtime module is: an assembly set that the host loads into a collectible load context, maps under
 `/api/ai`, and can unload again. The layout comes from the platform's Content module.
 
+> The examples below use the template's `Note` feature, which this repo has replaced with the AI assistant
+> (providers, settings, jobs, the SEO capability; see the README). The rules are the same.
+
 ## The layers
 
 ```

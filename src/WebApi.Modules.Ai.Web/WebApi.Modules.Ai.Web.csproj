@@ -3,8 +3,8 @@
 
   <!--
     Web: the module's entry assembly and composition root, the one the runtime loads. It holds the IRuntimeModule
-    (AiModule.cs), the service registration (Configurations/), and the HTTP endpoints, one file per endpoint
-    (Notes/), mapped by AiRoutes, the module's only ICarterModule (the runtime maps the Carter modules of the
+    (AiModule.cs), the service registration (Configurations/), and the HTTP endpoints, one REPR class per endpoint
+    (Endpoints.cs), mapped by AiRoutes, the module's only ICarterModule (the runtime maps the Carter modules of the
     entry assembly only).
     References UseCases and Infrastructure (to register them). Endpoints call use cases through Mediator, never the
     Infrastructure layer.

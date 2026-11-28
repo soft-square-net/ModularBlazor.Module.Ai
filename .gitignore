@@ -431,3 +431,6 @@ FodyWeavers.xsd
 # Ai playground: module catalog and other local data
 playground/.data/
 playground/out/
+
+# The eval's answers and scores (local runs)
+eval/results/
