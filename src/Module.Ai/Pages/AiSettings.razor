@@ -1,0 +1,463 @@
+@page "/ai"
+@inherits AiPageBase
+@inject Microsoft.JSInterop.IJSRuntime JS
+
+@*
+  The tenant's AI settings (ai.configure):
+  - the local-only lock, the monthly token budget for external providers and how each capability is served;
+  - the tenant's providers: add, edit, enable, test, delete; an external provider's API key is write-only (set or
+    remove it, never read back: only its last four characters are shown);
+  - this month's usage by capability and model.
+  External providers can be configured now; calls to them come with A4 (the routes fall back to local and say so).
+*@
+
+<PageHeader Title="@L["AI assistant"]" />
+
+<div class="mud-container ai-page">
+  <header class="ai-header">
+    <p class="mud-typography mud-typography-body1 ai-muted">
+      @L["How the assistant is served in this organisation. Nothing leaves for an external provider while the local-only lock is on."]
+    </p>
+  </header>
+
+  @if (Error is not null)
+  {
+    <p class="mud-typography mud-typography-body2 ai-error" role="alert">@Error</p>
+  }
+
+  @if (_settings is not null)
+  {
+    <section class="mud-paper mud-elevation-1 ai-card" aria-labelledby="ai-routing">
+      <h2 id="ai-routing" class="mud-typography mud-typography-h6">@L["Routing"]</h2>
+      <form class="ai-form" @onsubmit="SaveSettingsAsync" @onsubmit:preventDefault>
+        <label class="ai-check">
+          <input type="checkbox" @bind="_localOnly" />
+          <span>@L["Local only: never send anything to an external provider"]</span>
+        </label>
+
+        <div class="mud-input-control ai-narrow">
+          <label class="mud-input-label" for="ai-budget">@L["Monthly token budget for external providers"]</label>
+          <div class="mud-input-wrapper mud-input-wrapper--dense">
+            <input id="ai-budget" type="number" min="0" step="1000" class="mud-input-slot" @bind="_budget" placeholder="@L["none"]" />
+          </div>
+          <div class="mud-input-helper-text">
+            @L["Used this month: {0} tokens. Empty: no external calls.", _settings.ExternalTokensThisMonth.ToString("N0")]
+          </div>
+        </div>
+
+        <div class="ai-table-wrap">
+          <table class="ai-table">
+            <thead>
+              <tr><th>@L["Capability"]</th><th>@L["Mode"]</th><th>@L["Local model"]</th><th>@L["External provider"]</th></tr>
+            </thead>
+            <tbody>
+              @foreach (var policy in _policies)
+              {
+                <tr>
+                  <td>@CapabilityName(policy.Capability)</td>
+                  <td>
+                    <select class="mud-input-slot ai-select" aria-label="@L["Mode"]" @bind="policy.Mode">
+                      @foreach (var (mode, name) in Modes)
+                      {
+                        <option value="@mode">@L[name]</option>
+                      }
+                    </select>
+                  </td>
+                  <td>
+                    <select class="mud-input-slot ai-select" aria-label="@L["Local model"]" @bind="policy.LocalProviderId">
+                      <option value="">@L["Default ({0})", _settings.DefaultLocalModel ?? L["not configured"].Value]</option>
+                      @foreach (var p in _providers.Where(p => p.Local))
+                      {
+                        <option value="@p.Id">@p.Name</option>
+                      }
+                    </select>
+                  </td>
+                  <td>
+                    <select class="mud-input-slot ai-select" aria-label="@L["External provider"]" @bind="policy.ExternalProviderId"
+                            disabled="@(policy.Mode is Local or Off)">
+                      <option value="">@L["none"]</option>
+                      @foreach (var p in _providers.Where(p => !p.Local))
+                      {
+                        <option value="@p.Id">@p.Name</option>
+                      }
+                    </select>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <p class="mud-typography mud-typography-caption ai-muted">
+          @L["“Local, then external” stays local until escalation is added; external routes fall back to local when the lock, the budget or the key does not allow them."]
+        </p>
+
+        <div class="ai-row-actions">
+          <button type="submit" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" disabled="@Busy">@L["Save"]</button>
+          <button type="button" class="mud-button-root mud-button-outlined mud-button-primary mud-button-medium" disabled="@Busy" @onclick="TestDefaultAsync">
+            @L["Test the default model"]
+          </button>
+          @if (_defaultTest is not null)
+          {
+            <span class="mud-typography mud-typography-body2 @(_defaultTest.Ok ? "ai-ok" : "ai-error")" role="status">@TestText(_defaultTest)</span>
+          }
+        </div>
+      </form>
+    </section>
+  }
+
+  <section class="mud-paper mud-elevation-1 ai-card" aria-labelledby="ai-providers">
+    <div class="ai-card-head">
+      <h2 id="ai-providers" class="mud-typography mud-typography-h6">@L["Providers"]</h2>
+      <button type="button" class="mud-button-root mud-button-filled mud-button-primary mud-button-small" disabled="@Busy" @onclick="OpenCreate">
+        @L["Add provider"]
+      </button>
+    </div>
+
+    @if (_form is not null)
+    {
+      <form class="ai-form ai-subcard" @onsubmit="SaveProviderAsync" @onsubmit:preventDefault>
+        <h3 class="mud-typography mud-typography-subtitle1">@(_form.Id is null ? L["New provider"] : L["Provider {0}", _form.Name])</h3>
+        <div class="ai-grid">
+          <div class="mud-input-control">
+            <label class="mud-input-label" for="ai-p-name">@L["Name"]</label>
+            <div class="mud-input-wrapper"><input id="ai-p-name" class="mud-input-slot" @bind="_form.Name" required maxlength="100" /></div>
+          </div>
+          <div class="mud-input-control">
+            <label class="mud-input-label" for="ai-p-kind">@L["Kind"]</label>
+            <div class="mud-input-wrapper">
+              <select id="ai-p-kind" class="mud-input-slot" @bind="_form.Kind" disabled="@(_form.Id is not null)">
+                @foreach (var (kind, name) in Kinds)
+                {
+                  <option value="@kind">@name</option>
+                }
+              </select>
+            </div>
+          </div>
+          <div class="mud-input-control ai-wide">
+            <label class="mud-input-label" for="ai-p-endpoint">@L["Endpoint"]</label>
+            <div class="mud-input-wrapper">
+              <input id="ai-p-endpoint" type="url" class="mud-input-slot" @bind="_form.Endpoint" maxlength="500"
+                     placeholder="@(_form.Kind == "openai" ? "https://api.openai.com/v1" : "http://gpu-host:11434")" />
+            </div>
+          </div>
+          <div class="mud-input-control">
+            <label class="mud-input-label" for="ai-p-chat">@L["Chat model"]</label>
+            <div class="mud-input-wrapper"><input id="ai-p-chat" class="mud-input-slot" @bind="_form.ChatModel" required maxlength="200" /></div>
+          </div>
+          <div class="mud-input-control">
+            <label class="mud-input-label" for="ai-p-structured">@L["Structured model (optional)"]</label>
+            <div class="mud-input-wrapper"><input id="ai-p-structured" class="mud-input-slot" @bind="_form.StructuredModel" maxlength="200" /></div>
+          </div>
+          <div class="mud-input-control">
+            <label class="mud-input-label" for="ai-p-region">@L["Region (optional)"]</label>
+            <div class="mud-input-wrapper"><input id="ai-p-region" class="mud-input-slot" @bind="_form.Region" maxlength="50" placeholder="eu" /></div>
+          </div>
+          <label class="ai-check"><input type="checkbox" @bind="_form.Enabled" /><span>@L["Enabled"]</span></label>
+        </div>
+        <div class="ai-row-actions">
+          <button type="submit" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" disabled="@Busy">
+            @(_form.Id is null ? L["Add"] : L["Save"])
+          </button>
+          <button type="button" class="mud-button-root mud-button-text mud-button-surface mud-button-medium" @onclick="() => _form = null">@L["Cancel"]</button>
+        </div>
+
+        @if (_form.Id is { } id && _form.Kind != "ollama")
+        {
+          <div class="ai-secret">
+            <h4 class="mud-typography mud-typography-subtitle2">@L["API key"]</h4>
+            <p class="mud-typography mud-typography-body2 ai-muted">
+              @(_form.SecretHint is { } hint ? L["A key ending in {0} is stored. It is never shown again.", hint] : L["No key is stored."])
+            </p>
+            <div class="ai-actions">
+              <div class="mud-input-control ai-inline">
+                <label class="mud-input-label" for="ai-p-secret">@L["New key"]</label>
+                <div class="mud-input-wrapper mud-input-wrapper--dense">
+                  <input id="ai-p-secret" type="password" autocomplete="off" class="mud-input-slot" @bind="_secret" />
+                </div>
+              </div>
+              <button type="button" class="mud-button-root mud-button-outlined mud-button-primary mud-button-medium"
+                      disabled="@(Busy || string.IsNullOrWhiteSpace(_secret))" @onclick="() => SetSecretAsync(id)">@L["Store key"]</button>
+              @if (_form.SecretHint is not null)
+              {
+                <button type="button" class="mud-button-root mud-button-text mud-button-error mud-button-medium" disabled="@Busy"
+                        @onclick="() => ClearSecretAsync(id)">@L["Remove key"]</button>
+              }
+            </div>
+          </div>
+        }
+      </form>
+    }
+
+    @if (_providers.Count == 0)
+    {
+      <p class="mud-typography mud-typography-body2 ai-muted">@L["No providers: the operator's local model serves every capability."]</p>
+    }
+    else
+    {
+      <div class="ai-table-wrap">
+        <table class="ai-table">
+          <thead>
+            <tr><th>@L["Name"]</th><th>@L["Kind"]</th><th>@L["Models"]</th><th>@L["Key"]</th><th>@L["State"]</th><th></th></tr>
+          </thead>
+          <tbody>
+            @foreach (var p in _providers)
+            {
+              <tr>
+                <td>@p.Name<div class="ai-muted ai-small">@p.Endpoint</div></td>
+                <td>@KindName(p.Kind)</td>
+                <td>@p.ChatModel@(p.StructuredModel is { } s ? $" / {s}" : "")</td>
+                <td>@(p.Local ? "-" : p.SecretHint is { } hint ? $"****{hint}" : L["none"].Value)</td>
+                <td>
+                  @(p.Enabled ? L["Enabled"] : L["Disabled"])
+                  @if (!p.Available)
+                  {
+                    <div class="ai-muted ai-small">@L["calls come in a later version"]</div>
+                  }
+                  @if (_tests.TryGetValue(p.Id, out var test))
+                  {
+                    <div class="ai-small @(test.Ok ? "ai-ok" : "ai-error")" role="status">@TestText(test)</div>
+                  }
+                </td>
+                <td class="ai-cell-actions">
+                  <button type="button" class="mud-button-root mud-button-text mud-button-primary mud-button-small" disabled="@Busy" @onclick="() => OpenEdit(p)">@L["Edit"]</button>
+                  <button type="button" class="mud-button-root mud-button-text mud-button-primary mud-button-small" disabled="@(Busy || !p.Available)" @onclick="() => TestAsync(p.Id)">@L["Test"]</button>
+                  <button type="button" class="mud-button-root mud-button-text mud-button-error mud-button-small" disabled="@Busy" @onclick="() => DeleteAsync(p)">@L["Delete"]</button>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </section>
+
+  @if (_usage is not null)
+  {
+    <section class="mud-paper mud-elevation-1 ai-card" aria-labelledby="ai-usage">
+      <div class="ai-card-head">
+        <h2 id="ai-usage" class="mud-typography mud-typography-h6">@L["Usage {0}", $"{_usage.Year}-{_usage.Month:00}"]</h2>
+        <div class="ai-actions">
+          <button type="button" class="mud-button-root mud-button-outlined mud-button-primary mud-button-small" disabled="@Busy" @onclick="() => MonthAsync(-1)">@L["Previous"]</button>
+          <button type="button" class="mud-button-root mud-button-outlined mud-button-primary mud-button-small" disabled="@(Busy || IsThisMonth)" @onclick="() => MonthAsync(1)">@L["Next"]</button>
+        </div>
+      </div>
+      @if (_usage.Lines.Count == 0)
+      {
+        <p class="mud-typography mud-typography-body2 ai-muted">@L["No calls this month."]</p>
+      }
+      else
+      {
+        <div class="ai-table-wrap">
+          <table class="ai-table">
+            <thead>
+              <tr><th>@L["Capability"]</th><th>@L["Model"]</th><th class="ai-num">@L["Calls"]</th><th class="ai-num">@L["Failed"]</th>
+                <th class="ai-num">@L["Tokens in"]</th><th class="ai-num">@L["Tokens out"]</th><th class="ai-num">@L["Average time"]</th></tr>
+            </thead>
+            <tbody>
+              @foreach (var line in _usage.Lines)
+              {
+                <tr>
+                  <td>@CapabilityName(line.Capability)</td>
+                  <td>@line.ProviderKind:@line.Model @(line.External ? L["(external)"] : "")</td>
+                  <td class="ai-num">@line.Calls.ToString("N0")</td>
+                  <td class="ai-num">@line.Failed.ToString("N0")</td>
+                  <td class="ai-num">@line.InputTokens.ToString("N0")</td>
+                  <td class="ai-num">@line.OutputTokens.ToString("N0")</td>
+                  <td class="ai-num">@L["{0} s", (line.AverageMs / 1000.0).ToString("0.0")]</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </section>
+  }
+</div>
+
+@code {
+  // RoutingMode on the API: 0 Local, 1 LocalThenExternal, 2 External, 3 Off (sent as numbers).
+  private const int Local = 0, LocalThenExternal = 1, External = 2, Off = 3;
+
+  private static readonly (int Mode, string Name)[] Modes =
+    [(Local, "Local"), (LocalThenExternal, "Local, then external"), (External, "External"), (Off, "Off")];
+
+  private static readonly string[] CapabilityKeys = ["seo", "compose", "analyze", "keywords"];
+
+  private static readonly (string Kind, string Name)[] Kinds =
+    [("ollama", "Ollama (local)"), ("openai", "OpenAI"), ("azure-openai", "Azure OpenAI"), ("openai-compatible", "OpenAI-compatible")];
+
+  private SettingsDto? _settings;
+  private bool _localOnly = true;
+  private long? _budget;
+  private List<PolicyRow> _policies = [];
+  private List<ProviderDto> _providers = [];
+  private readonly Dictionary<int, ProviderTestResult> _tests = [];
+  private ProviderTestResult? _defaultTest;
+  private ProviderForm? _form;
+  private string? _secret;
+  private UsageSummary? _usage;
+  private DateTime _month = new(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1);
+
+  private bool IsThisMonth => _month.Year == DateTime.UtcNow.Year && _month.Month == DateTime.UtcNow.Month;
+
+  protected override async Task OnAfterRenderAsync(bool firstRender)
+  {
+    if (firstRender) await LoadAsync();
+  }
+
+  private Task<bool> LoadAsync() => RunAsync(async () =>
+  {
+    var api = Api;
+    _providers = [.. await api.ListProvidersAsync()];
+    Show(await api.GetSettingsAsync());
+    _usage = await api.GetUsageAsync(_month.Year, _month.Month);
+  });
+
+  private void Show(SettingsDto settings)
+  {
+    _settings = settings;
+    _localOnly = settings.LocalOnly;
+    _budget = settings.MonthlyExternalTokenBudget;
+    _policies = [.. CapabilityKeys.Select(key => settings.Policies.FirstOrDefault(p => p.Capability == key) is { } p
+      ? new PolicyRow(key) { Mode = p.Mode, LocalProviderId = p.LocalProviderId, ExternalProviderId = p.ExternalProviderId }
+      : new PolicyRow(key))];
+  }
+
+  private Task<bool> SaveSettingsAsync() => RunAsync(async () =>
+  {
+    var change = new SettingsChange
+    {
+      Version = _settings!.Version,
+      LocalOnly = _localOnly,
+      MonthlyExternalTokenBudget = _budget,
+      Policies = [.. _policies.Select(p => new PolicyDto
+      {
+        Capability = p.Capability,
+        Mode = p.Mode,
+        LocalProviderId = p.LocalProviderId,
+        ExternalProviderId = p.Mode is Local or Off ? null : p.ExternalProviderId
+      })]
+    };
+    Show(await Api.UpdateSettingsAsync(change));
+    await MudTail.ToastAsync(L["Saved."], "success");
+  });
+
+  private Task<bool> TestDefaultAsync() => RunAsync(async () => _defaultTest = await Api.TestDefaultProviderAsync());
+
+  private Task<bool> TestAsync(int id) => RunAsync(async () => _tests[id] = await Api.TestProviderAsync(id));
+
+  private string TestText(ProviderTestResult test) => test.Ok
+    ? L["Answered in {0} s ({1}).", (test.DurationMs / 1000.0).ToString("0.0"), test.Model ?? ""]
+    : L["Failed: {0}", test.Error ?? ""];
+
+  private void OpenCreate()
+  {
+    _form = new ProviderForm { Kind = "ollama", Enabled = true };
+    _secret = null;
+  }
+
+  private void OpenEdit(ProviderDto p)
+  {
+    _form = ProviderForm.From(p);
+    _secret = null;
+  }
+
+  private Task<bool> SaveProviderAsync() => RunAsync(async () =>
+  {
+    var fields = new ProviderFields
+    {
+      Name = _form!.Name, Kind = _form.Kind, Endpoint = Blank(_form.Endpoint), Region = Blank(_form.Region),
+      ChatModel = _form.ChatModel, StructuredModel = Blank(_form.StructuredModel), Enabled = _form.Enabled
+    };
+    var saved = _form.Id is { } id
+      ? await Api.UpdateProviderAsync(id, new ProviderChange { Version = _form.Version, Fields = fields })
+      : await Api.CreateProviderAsync(fields);
+    Replace(saved);
+    // A new external provider stays open, for its key.
+    _form = saved.Local || _form.Id is not null ? null : ProviderForm.From(saved);
+    await MudTail.ToastAsync(L["Saved."], "success");
+  });
+
+  private Task<bool> SetSecretAsync(int id) => RunAsync(async () =>
+  {
+    var saved = await Api.SetProviderSecretAsync(id, new SecretBody { Version = _form!.Version, Secret = _secret!.Trim() });
+    _secret = null; // never kept in the page
+    Replace(saved);
+    _form = ProviderForm.From(saved);
+    await MudTail.ToastAsync(L["The key is stored."], "success");
+  });
+
+  private Task<bool> ClearSecretAsync(int id) => RunAsync(async () =>
+  {
+    var saved = await Api.ClearProviderSecretAsync(id, new VersionBody { Version = _form!.Version });
+    Replace(saved);
+    _form = ProviderForm.From(saved);
+  });
+
+  private async Task DeleteAsync(ProviderDto p)
+  {
+    if (!await JS.InvokeAsync<bool>("confirm", L["Delete the provider {0}? Capabilities that use it go back to the default local model.", p.Name].Value))
+      return;
+    await RunAsync(async () =>
+    {
+      await Api.DeleteProviderAsync(p.Id);
+      _providers.RemoveAll(x => x.Id == p.Id);
+      if (_form?.Id == p.Id) _form = null;
+      Show(await Api.GetSettingsAsync());
+    });
+  }
+
+  private Task<bool> MonthAsync(int by) => RunAsync(async () =>
+  {
+    _month = _month.AddMonths(by);
+    _usage = await Api.GetUsageAsync(_month.Year, _month.Month);
+  });
+
+  private void Replace(ProviderDto saved)
+  {
+    var index = _providers.FindIndex(x => x.Id == saved.Id);
+    if (index >= 0) _providers[index] = saved;
+    else _providers.Add(saved);
+  }
+
+  private string CapabilityName(string key) => key switch
+  {
+    "seo" => L["SEO suggestions"],
+    "compose" => L["Writing"],
+    "analyze" => L["Analysis"],
+    "keywords" => L["Keywords"],
+    _ => key
+  };
+
+  private static string KindName(string kind) => Kinds.FirstOrDefault(k => k.Kind == kind).Name ?? kind;
+
+  private static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+  private sealed class PolicyRow(string capability)
+  {
+    public string Capability { get; } = capability;
+    public int Mode { get; set; } = Local;
+    public int? LocalProviderId { get; set; }
+    public int? ExternalProviderId { get; set; }
+  }
+
+  private sealed class ProviderForm
+  {
+    public int? Id { get; init; }
+    public int Version { get; init; }
+    public string Name { get; set; } = "";
+    public string Kind { get; set; } = "ollama";
+    public string? Endpoint { get; set; }
+    public string? Region { get; set; }
+    public string ChatModel { get; set; } = "";
+    public string? StructuredModel { get; set; }
+    public bool Enabled { get; set; }
+    public string? SecretHint { get; init; }
+
+    public static ProviderForm From(ProviderDto p) => new()
+    {
+      Id = p.Id, Version = p.Version, Name = p.Name, Kind = p.Kind, Endpoint = p.Endpoint, Region = p.Region,
+      ChatModel = p.ChatModel, StructuredModel = p.StructuredModel, Enabled = p.Enabled, SecretHint = p.SecretHint
+    };
+  }
+}

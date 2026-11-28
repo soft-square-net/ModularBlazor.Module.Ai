@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.WebAssembly.Authentication;
+using Microsoft.Extensions.Localization;
 using soft.square.net.ModularBlazor.Abstractions;
 using soft.square.net.ModularBlazor.Abstractions.MudTail;
 using soft.square.net.WebApi.Modules.Ai.Client;
@@ -7,14 +8,18 @@ using soft.square.net.WebApi.Modules.Ai.Client;
 namespace soft.square.net.Module.Ai;
 
 /// <summary>
-/// What every page of this module shares: the API client on the host's "WebApi" HttpClient (the gateway, with the
-/// access token), one-call-at-a-time state and readable error messages.
+/// What every page and panel of this module shares: the API client on the host's "WebApi" HttpClient (the gateway,
+/// with the access token), the module's texts, one-call-at-a-time state and readable error messages.
 /// </summary>
 public abstract class AiPageBase : ComponentBase
 {
     [Inject] protected IHttpClientFactory HttpClients { get; set; } = default!;
     [Inject] protected MudTailRuntime MudTail { get; set; } = default!;
     [Inject] protected NavigationManager Nav { get; set; } = default!;
+    [Inject] protected IStringLocalizerFactory Texts { get; set; } = default!;
+
+    /// <summary>The module's texts: <c>L["English text"]</c> (i18n/{culture}.json).</summary>
+    protected IStringLocalizer L => Texts.Create(typeof(AiPageBase));
 
     /// <summary>The module's routes (/api/ai/...) reach the pool that runs the module through the gateway.</summary>
     protected AiClient Api => new(HttpClients.CreateClient(HttpClientNames.WebApi));
@@ -54,17 +59,18 @@ public abstract class AiPageBase : ComponentBase
         return true;
     }
 
-    protected static string Describe(Exception ex) => ex switch
+    protected string Describe(Exception ex) => ex switch
     {
         AiApiException { StatusCode: 400 } api when Mentions(api, "tenant") =>
-            "400: no tenant. Notes belong to a tenant: sign in to one (your organisation) to use them.",
-        AiApiException { StatusCode: 401 } => "401: the gateway did not accept the access token. Sign in again.",
+            L["Sign in to an organisation: the assistant's settings belong to one."],
+        AiApiException { StatusCode: 401 } => L["Sign in again: the access token was not accepted."],
         AiApiException { StatusCode: 403 } api =>
-            $"403: {ProblemDetail(api) ?? "your account lacks the permission for this (ai.* in this tenant)."}",
-        AiApiException { StatusCode: 404 } api => $"404: {ProblemDetail(api) ?? "not found."}",
-        AiApiException { StatusCode: 409 } api => $"409: {ProblemDetail(api) ?? "someone changed it meanwhile. Reload and try again."}",
-        AiApiException api => $"{api.StatusCode}: {ProblemDetail(api) ?? FirstLine(api.Response) ?? FirstLine(api.Message)}",
-        HttpRequestException http => $"The gateway is not reachable ({http.Message}).",
+            ProblemDetail(api) ?? L["Your account lacks the permission for this in this organisation."],
+        AiApiException { StatusCode: 409 } api => ProblemDetail(api) ?? L["Someone changed it meanwhile. Reload and try again."],
+        AiApiException { StatusCode: 429 } => L["The assistant is busy. Try again in a moment."],
+        AiApiException { StatusCode: 503 } api => ProblemDetail(api) ?? L["No model is available right now."],
+        AiApiException api => ProblemDetail(api) ?? L["The request failed ({0}).", api.StatusCode],
+        HttpRequestException => L["The server cannot be reached."],
         _ => ex.Message,
     };
 
@@ -85,9 +91,6 @@ public abstract class AiPageBase : ComponentBase
 
     private static bool Mentions(AiApiException api, string word) =>
         (api.Response ?? "").Contains(word, StringComparison.OrdinalIgnoreCase);
-
-    private static string? FirstLine(string? text)
-        => string.IsNullOrWhiteSpace(text) ? null : text.Split('\n', 2)[0].Trim();
 
     protected static string When(DateTimeOffset? at) => at?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "";
 }

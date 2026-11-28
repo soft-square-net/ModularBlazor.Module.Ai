@@ -10,6 +10,7 @@
 //
 //   postgres ─► identity (5090)    tenant store + tenant databases + identity database, one server
 //            └► webapi (5080)  ◄── blzwebclient (5070)
+//   ollama (11434) ◄── webapi      the local model (Ai:Ollama:Endpoint); or your own Ollama with Playground:OllamaEndpoint
 //
 // The platform's projects build from the ModularBlazor.Platform checkout next to this repo (Ai.Playground.csproj).
 // It uses the same ports as the platform's Hybird lab (the client and identity are registered for them), so stop the
@@ -48,6 +49,20 @@ var identity = builder.AddProject<Projects.WebApi_Identity_Server>("identity", l
     .WithReference(identityDb, connectionName: "identity").WaitFor(identityDb)
     .WithHttpHealthCheck("/health");
 
+// The local model server. Playground:OllamaEndpoint uses an Ollama you already run (e.g. http://localhost:11434);
+// otherwise a container with the models in the volume "ai-playground-ollama" (GPU when Docker has one). Pull the
+// models once: docker exec <ollama container> ollama pull qwen3:8b (and qwen3:14b for structured answers, 16 GB+).
+var ollamaEndpoint = builder.Configuration["Playground:OllamaEndpoint"];
+IResourceBuilder<ContainerResource>? ollama = null;
+if (string.IsNullOrWhiteSpace(ollamaEndpoint))
+{
+    ollama = builder.AddContainer("ollama", "ollama/ollama", "0.9.0")
+        .WithVolume("ai-playground-ollama", "/root/.ollama")
+        .WithHttpEndpoint(port: 11434, targetPort: 11434, name: "http")
+        .WithContainerRuntimeArgs("--gpus=all");
+    ollamaEndpoint = "http://localhost:11434";
+}
+
 var data = Metadata("PlaygroundData");
 var catalog = Path.Combine(data, mode == "dev" ? "modules" : "modules-install");
 // The client-modules core module keeps its catalog in a folder relative to the WebApi, i.e. inside the platform
@@ -75,9 +90,14 @@ var webApi = builder.AddProject<Projects.WebApi>("webapi", launchProfileName: nu
     .WithEnvironment("Access__DevGrants__0__Permissions__0", "ai.*")
     .WithEnvironment("Access__DevGrants__1__Tenant", "acme")
     .WithEnvironment("Access__DevGrants__1__Email", "editor@modular.local")
-    .WithEnvironment("Access__DevGrants__1__Permissions__0", "ai.read")
+    .WithEnvironment("Access__DevGrants__1__Permissions__0", "ai.use")
+    // The module's settings: its model, and where it calls Content and DynamicFields as the user (this WebApi; install
+    // those modules too to try the SEO suggestions).
+    .WithEnvironment("Modules__Settings__ai__Ai__Ollama__Endpoint", ollamaEndpoint)
+    .WithEnvironment("Modules__Settings__ai__Ai__ApiBaseUrl", "http://localhost:" + WebApiPort)
     .WaitFor(identity)
     .WithHttpHealthCheck("/health");
+if (ollama is not null) webApi.WaitFor(ollama);
 if (mode == "dev")
 {
     // The server part from its build output (Modules:Local), and the client parts too (the client-modules module's

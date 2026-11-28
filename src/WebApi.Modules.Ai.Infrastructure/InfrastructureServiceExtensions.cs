@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using soft.square.net.WebApi.Data;
 using soft.square.net.WebApi.Modules.Ai.Infrastructure.Data;
 using soft.square.net.WebApi.Modules.Ai.Infrastructure.Http;
@@ -18,8 +19,8 @@ public static class InfrastructureServiceExtensions
     /// with the module:
     /// <list type="bullet">
     /// <item>the tenant DbContext, and through it <c>IRepository&lt;T&gt;</c> for providers, settings and usage;</item>
-    /// <item>the model clients (<see cref="ChatClientFactory"/>, over the named HttpClient <c>ai-models</c>) and the
-    /// API-key protector (over the host's Data Protection);</item>
+    /// <item>the module's HTTP handler (<see cref="ModuleHttp"/>, disposed with the container), the model clients
+    /// (<see cref="ChatClientFactory"/>) and the API-key protector (over the host's Data Protection);</item>
     /// <item>the GPU gate, the job store and queue (singletons: one per replica), and the job runner (a hosted service);</item>
     /// <item>the calls to Content and DynamicFields, as the caller.</item>
     /// </list>
@@ -28,7 +29,7 @@ public static class InfrastructureServiceExtensions
     {
         services.AddTenantDbContext<AiDbContext>();
 
-        services.AddHttpClient(ChatClientFactory.HttpClientName);
+        services.AddSingleton<ModuleHttp>();
         services.AddSingleton<IChatClientFactory, ChatClientFactory>();
         services.AddSingleton<ISecretProtector, DataProtectionSecretProtector>();
 
@@ -38,8 +39,11 @@ public static class InfrastructureServiceExtensions
         services.AddSingleton<IAiJobQueue>(sp => sp.GetRequiredService<ChannelJobQueue>());
         services.AddHostedService<AiJobRunner>();
 
-        services.AddHttpClient<IPostReader, ContentPostReader>(client => client.Timeout = TimeSpan.FromSeconds(15));
-        services.AddHttpClient<IFieldCatalog, DynamicFieldsCatalog>(client => client.Timeout = TimeSpan.FromSeconds(15));
+        var calls = TimeSpan.FromSeconds(15);
+        services.AddTransient<IPostReader>(sp => new ContentPostReader(sp.GetRequiredService<ModuleHttp>().Create(calls),
+            sp.GetRequiredService<IOptions<AiOptions>>()));
+        services.AddTransient<IFieldCatalog>(sp => new DynamicFieldsCatalog(sp.GetRequiredService<ModuleHttp>().Create(calls),
+            sp.GetRequiredService<IOptions<AiOptions>>()));
         return services;
     }
 }

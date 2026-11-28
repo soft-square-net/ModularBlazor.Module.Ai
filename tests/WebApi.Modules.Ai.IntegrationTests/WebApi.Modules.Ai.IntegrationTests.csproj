@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!-- Integration tests of Infrastructure: the AiDbContext mappings and the specifications against a real
-       relational database (SQLite in memory), through the platform's repositories. -->
+       relational database (SQLite in memory), through the platform's repositories; the GPU gate and the job store;
+       and the module unloading from a collectible load context. -->
 
   <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.14" />
@@ -12,6 +13,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\WebApi.Modules.Ai.Infrastructure\WebApi.Modules.Ai.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\WebApi.Modules.Ai.UseCases\WebApi.Modules.Ai.UseCases.csproj" />
+    <!-- Built first, not referenced: the unload test loads the module's build output into its own load context. -->
+    <ProjectReference Include="..\..\src\WebApi.Modules.Ai.Web\WebApi.Modules.Ai.Web.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
 </Project>

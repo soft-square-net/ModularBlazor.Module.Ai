@@ -2,19 +2,31 @@
   <Sdk Name="soft.square.net.ModularBlazor.Module.Sdk" />
 
   <!--
-    The Blazor client module of Ai, loaded by ModularBlazor.BlzWebClient: the Notes page (list, search, add,
-    edit, delete) over the module's API.
+    The Blazor client module of Ai, loaded by ModularBlazor.BlzWebClient:
+    - the AI settings page (/ai): the tenant's providers with the write-only key flow and the test button, the
+      local-only lock, the per-capability policies, the external token budget and this month's usage;
+    - the "Assistant" dock panel of the Content Designer studio (for the open post): Optimize SEO, the streamed
+      progress, the proposal as a diff, and Apply (once the studio offers IStudioCommands, A0).
+    In English and Arabic (i18n/ar.json, embedded).
 
     Shipped as soft.square.net.Module.Ai.dll alone (the client part of the module). The API client is its own
     hidden client module (WebApi.Modules.Ai.Client, listed in Dependencies): referenced here to compile, never
-    copied (Private=false). The host provides ModularBlazor.Abstractions (the Module SDK), Microsoft.Extensions.Http
-    and the WebAssembly authentication package.
+    copied (Private=false). The host provides ModularBlazor.Abstractions (the Module SDK), Microsoft.Extensions.Http,
+    the localization abstractions and the WebAssembly authentication package.
   -->
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Localization.Abstractions" Version="10.0.*" PrivateAssets="all" />
     <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.*" PrivateAssets="all" />
     <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Authentication" Version="10.0.*" PrivateAssets="all" />
     <ProjectReference Include="..\WebApi.Modules.Ai.Client\WebApi.Modules.Ai.Client.csproj" Private="false" />
+  </ItemGroup>
+
+  <!-- The translations ship inside the module, under the names the host's localizer looks for. -->
+  <ItemGroup>
+    <Content Remove="i18n/**" />
+    <None Remove="i18n/**" />
+    <EmbeddedResource Include="i18n/*.json" LogicalName="i18n/%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>
