@@ -444,7 +444,8 @@
     {
       var current = values.Current.ValueKind == JsonValueKind.Object && values.Current.TryGetProperty(property.Name, out var c) ? Show(c) : "";
       var proposed = Show(property.Value);
-      yield return new DiffRow(property.Name, current, proposed, current != proposed);
+      var label = values.Titles is { } titles && titles.TryGetValue(property.Name, out var title) ? title : property.Name;
+      yield return new DiffRow(label, current, proposed, current != proposed);
     }
   }
 

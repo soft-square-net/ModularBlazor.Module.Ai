@@ -32,7 +32,7 @@ public sealed class GroupSchemaTests
           "type": "object",
           "properties": {
             "headline": { "type": "string", "x-group": "main" },
-            "description": { "type": "string", "maxLength": 300, "x-group": "seo" },
+            "description": { "type": "string", "title": "Summary", "maxLength": 300, "x-group": "seo" },
             "keywords": { "type": "array", "x-group": "seo",
                           "items": { "type": "string", "minLength": 1, "maxLength": 64, "x-reference": "keyword" } },
             "image": { "type": "string", "x-group": "seo", "x-reference": "asset" },
@@ -218,6 +218,7 @@ public sealed class SeoCapabilityTests
         values.BaseVersion.ShouldBe(12);
         values.Values!.Culture.ShouldBe("en");
         values.Values.Set.EnumerateObject().Select(p => p.Name).ShouldBe(["description"]);
+        values.Values.Titles.ShouldNotBeNull()["description"].ShouldBe("Summary");
 
         var keywords = outcome.Patches.Single(p => p.Target == PatchTargets.Keywords).Keywords!;
         keywords.ConceptIds.ShouldBeEmpty();

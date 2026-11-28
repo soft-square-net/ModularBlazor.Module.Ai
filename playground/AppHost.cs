@@ -94,6 +94,8 @@ var webApi = builder.AddProject<Projects.WebApi>("webapi", launchProfileName: nu
     // The module's settings: its model, and where it calls Content and DynamicFields as the user (this WebApi; install
     // those modules too to try the SEO suggestions).
     .WithEnvironment("Modules__Settings__ai__Ai__Ollama__Endpoint", ollamaEndpoint)
+    // Playground:ChatModel picks a smaller model on a small GPU, e.g. qwen3:4b on 6-8 GB.
+    .WithEnvironment("Modules__Settings__ai__Ai__Ollama__ChatModel", builder.Configuration["Playground:ChatModel"] ?? "qwen3:8b")
     .WithEnvironment("Modules__Settings__ai__Ai__ApiBaseUrl", "http://localhost:" + WebApiPort)
     .WaitFor(identity)
     .WithHttpHealthCheck("/health");
@@ -107,6 +109,66 @@ if (mode == "dev")
     webApi.WithEnvironment("Modules__Local__ai", Metadata("ModuleOutput"))
         .WithEnvironment(ClientLocal + "WebApi.Modules.Ai.Client", Metadata("ApiClientOutput"))
         .WithEnvironment(ClientLocal + "Module.Ai", Metadata("UiOutput"));
+
+    // The modules the assistant works with, each loaded from a built checkout next to this repo (Debug build), or from
+    // Playground:<Name>=<path>. A module that is not built is skipped with a note.
+    //   DynamicFields    the post kinds, their seo group and the edit-content dialog (Apply)
+    //   Content          the posts the assistant reads and Apply saves
+    //   Keywords         the concepts the keyword picker chooses
+    //   ContentDesigner  the studio, whose dock shows the Assistant panel
+    //   Organization     the units Content files posts in (Central mode, its connector pointed at itself)
+    // Folder parts (a module with a private assembly) are installed as a folder.
+    var siblings = new (string Name, string Id, string[] ClientParts, string[] FolderParts, string AdminGrant)[]
+    {
+        ("DynamicFields", "dynamicfields", ["WebApi.Modules.DynamicFields.Client", "Module.DynamicFields"], [], "dynamicfields.*"),
+        ("Content", "content", ["WebApi.Modules.Content.Client", "Module.Content"], [], "content.*"),
+        ("Keywords", "keywords", ["WebApi.Modules.Keywords.Client", "Module.Keywords"], [], "keywords.*"),
+        ("ContentDesigner", "contentdesigner", ["WebApi.Modules.ContentDesigner.Client"], ["Module.ContentDesigner"], "contentdesigner.*"),
+        ("Organization", "organization", ["WebApi.Modules.Organization.Client", "Module.Organization"], [], "org.*"),
+    };
+    var adminPermission = 1;
+    foreach (var (name, id, clientParts, folderParts, adminGrant) in siblings)
+    {
+        var root = Path.GetFullPath(builder.Configuration[$"Playground:{name}"] ?? Path.Combine(Metadata("RepoRoot"), "..", $"Module.{name}"));
+        var web = Path.Combine(root, "src", $"WebApi.Modules.{name}.Web", "bin", "Debug", "net10.0");
+        string Bin(string part) => Path.Combine(root, "src", part, "bin", "Debug", "net10.0");
+        var parts = clientParts.Select(p => (Part: p, Path: Path.Combine(Bin(p), $"soft.square.net.{p}.dll")))
+            .Concat(folderParts.Select(p => (Part: p, Path: Bin(p) + Path.DirectorySeparatorChar))).ToArray();
+        if (!File.Exists(Path.Combine(web, $"soft.square.net.WebApi.Modules.{name}.Web.dll"))
+            || clientParts.Any(p => !File.Exists(Path.Combine(Bin(p), $"soft.square.net.{p}.dll")))
+            || folderParts.Any(p => !File.Exists(Path.Combine(Bin(p), $"soft.square.net.{p}.dll"))))
+        {
+            Console.WriteLine($"{name}: no Debug build in {root}; build it (dotnet build) to load it beside Ai.");
+            continue;
+        }
+
+        Console.WriteLine($"{name}: loading the module built in {root}.");
+        webApi.WithEnvironment($"Modules__Local__{id}", web + Path.DirectorySeparatorChar)
+            .WithEnvironment($"Access__DevGrants__0__Permissions__{adminPermission++}", adminGrant);
+        foreach (var (part, path) in parts)
+            webApi.WithEnvironment(ClientLocal + part, path);
+        if (id == "organization")
+        {
+            // DEVELOPMENT ONLY: this secret is a playground value, never reuse it. The identity service's one configurable
+            // service client (Identity:ElsaClient; no Elsa runs here) is the connector's.
+            const string ConnectorClientId = "organization-connector";
+            const string ConnectorSecret = "dev-organization-connector-secret";
+            const string Org = "Modules__Settings__organization__Organization__";
+            identity.WithEnvironment("Identity__ElsaClient__ClientId", ConnectorClientId)
+                .WithEnvironment("Identity__ElsaClient__ClientSecret", ConnectorSecret);
+            webApi.WithEnvironment("Platform__DeploymentId", "playground")
+                .WithEnvironment("Tenancy__Seeds__Interval", "00:00:15")
+                .WithEnvironment(Org + "Mode", "Central")
+                .WithEnvironment(Org + "TrustedIssuers", Issuer)
+                .WithEnvironment(Org + "ServiceClients", ConnectorClientId)
+                .WithEnvironment(Org + "CentralUrl", "http://localhost:" + WebApiPort + "/api/organization/")
+                .WithEnvironment(Org + "TokenEndpoint", Issuer + "connect/token")
+                .WithEnvironment(Org + "ClientId", ConnectorClientId)
+                .WithEnvironment(Org + "ClientScope", "api")
+                .WithEnvironment(Org + "ClientSecret", ConnectorSecret)
+                .WithEnvironment(Org + "PollInterval", "00:00:05");
+        }
+    }
 }
 
 builder.AddProject<Projects.ModularBlazor_BlzWebClient>("blzwebclient", launchProfileName: null)

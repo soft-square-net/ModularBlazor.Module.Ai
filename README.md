@@ -196,14 +196,20 @@ has one. Pull the models once:
 docker exec <ollama container> ollama pull qwen3:8b
 ```
 
-To use an Ollama you already run, set `Playground:OllamaEndpoint` (e.g. `http://localhost:11434`) instead.
+To use an Ollama you already run, set `Playground:OllamaEndpoint` (e.g. `http://localhost:11434`) instead. On a small
+GPU (6-8 GB), set `Playground:ChatModel=qwen3:4b` and pull that model instead.
 
-SEO suggestions also need the Content and DynamicFields modules installed in the playground: install them like this
-module, from their repos. Their posts need a field with an `seo` group.
+In `dev`, the playground also loads the modules the assistant works with, each from a Debug build of its checkout next
+to this repo (`../Module.<Name>`) or from `Playground:<Name>=<path>`: DynamicFields (post kinds, their `seo` group and
+the edit-content dialog Apply opens), Content (the posts), Keywords (the keyword picker), ContentDesigner (the studio,
+whose dock shows the Assistant panel) and Organization. A module that is not built is skipped with a note, and
+`acme-admin@modular.local` gets each loaded module's permissions. To try SEO: install the starter library on
+http://localhost:5070/dynamicfields, add an edition and a category on http://localhost:5070/contents/taxonomy, create
+a post on http://localhost:5070/contents, and open it in the studio (`/contentdesigner/studio/<post id>`), Assistant tab.
 
 In Development the platform seeds the tenants `acme` and `globex`. The playground grants permissions in `acme` to two
 dev accounts:
-- `acme-admin@modular.local` gets `ai.*`;
+- `acme-admin@modular.local` gets `ai.*` (and the loaded modules' permissions);
 - `editor@modular.local` gets `ai.use`.
 
 Their passwords are in the platform's `WebApi.Identity.Server/appsettings.Development.json`. The API is browsable at

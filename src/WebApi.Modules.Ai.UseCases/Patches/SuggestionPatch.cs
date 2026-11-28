@@ -39,9 +39,11 @@ public static class PatchTargets
 /// <summary>
 /// Proposed values of one value group (<see cref="Group"/>, e.g. <c>seo</c>) of a node (<see cref="NodeId"/>; null: the
 /// post's root). <see cref="Set"/> has only the group's keys; <see cref="Current"/> has their values now, for the diff.
-/// <see cref="Culture"/>: the language the values are written in.
+/// <see cref="Culture"/>: the language the values are written in. <see cref="Titles"/>: each key's title in the field's
+/// schema, to label the values as the field's editor does (a key without a title is left out).
 /// </summary>
-public sealed record ValuesPatch(string Group, string? NodeId, string FieldKey, int FieldVersion, string Culture, JsonElement Set, JsonElement Current);
+public sealed record ValuesPatch(string Group, string? NodeId, string FieldKey, int FieldVersion, string Culture, JsonElement Set,
+    JsonElement Current, IReadOnlyDictionary<string, string>? Titles = null);
 
 /// <summary>Token changes in one view (<c>Mobile</c>, <c>Tablet</c>, <c>Desktop</c>, <c>AMP</c>).</summary>
 public sealed record LayoutPatch(string View, IReadOnlyList<LayoutOp> Ops);

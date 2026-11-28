@@ -1221,6 +1221,15 @@
           },
           "current": {
             "$ref": "#/components/schemas/JsonElement"
+          },
+          "titles": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "type": "string"
+            }
           }
         }
       },

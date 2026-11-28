@@ -98,7 +98,7 @@ public sealed class SeoCapability(IPostReader posts, IFieldCatalog fields, IOpti
                 PostId: post.Id,
                 BaseVersion: post.Version,
                 Values: new ValuesPatch(GroupSchema.SeoGroup, NodeId: null, post.FieldKey, post.FieldVersion, culture,
-                    JsonSerializer.SerializeToElement(proposal), JsonSerializer.SerializeToElement(current)),
+                    JsonSerializer.SerializeToElement(proposal), JsonSerializer.SerializeToElement(current), GroupSchema.Titles(group)),
                 Rationale: left.Count == 0 ? null : "Some values still fail DynamicFields' check; edit them before saving."));
         }
 

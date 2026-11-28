@@ -113,6 +113,17 @@ public static class GroupSchema
             .Take(MaxKeywordLabels)];
     }
 
+    /// <summary>The title of each written key in the group's schema (keys without a title are left out).</summary>
+    public static IReadOnlyDictionary<string, string> Titles(GroupShape group)
+    {
+        var titles = new Dictionary<string, string>();
+        if (group.Schema["properties"] is not JsonObject properties) return titles;
+        foreach (var key in group.Keys)
+            if (properties[key]?["title"] is JsonValue v && v.TryGetValue<string>(out var title) && !string.IsNullOrWhiteSpace(title))
+                titles[key] = title;
+        return titles;
+    }
+
     /// <summary>What a value points at: its <c>x-reference</c> (on the value or its items), and whether it is a lookup.</summary>
     private static (string? Reference, bool Lookup) PointsAt(JsonElement value)
     {
