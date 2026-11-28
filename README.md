@@ -71,6 +71,11 @@ A job belongs to the user who started it: anyone else (another user, another ten
    Values that are **chosen, not written**, are never in the model's schema: Keyword, file (asset) and category (term)
    references and Lookup values. The editor chooses them with their lookups and pickers in DynamicFields' form. For
    Keyword values the model proposes names instead (`keywordLabels`), returned as a `keywords` patch of candidates.
+   The job then looks the names up in Keywords, as the user (`POST /api/keywords/concepts/match`, `keywords.read`,
+   at most 20 names, in the post's language; Arabic-aware). Each candidate gets the concepts like it (at most five,
+   best first) and `exact` when the best one has that very name. The patch's `conceptIds` stays empty: neither the
+   model nor the server chooses a concept, and nothing is created. Keywords is optional: when it is not installed,
+   not reachable or refuses the user, `matched` is false and the names are hints, as before.
 5. The streamed text reaches the browser on the user's live topic `user:{id}` (live messages below). The proposal is
    a `values` SuggestionPatch, with the current values next to the proposed ones, plus a `keywords` patch when the
    group has Keyword values. **Nothing is saved** until the editor applies it and saves (Client, below).
@@ -95,7 +100,7 @@ Live messages:
 | `Ai:Ollama:Endpoint` | (empty) | the operator's Ollama, every tenant's default local model; empty: none |
 | `Ai:Ollama:ChatModel` / `StructuredModel` | `qwen3:8b` / (chat model) | the structured model serves SEO (e.g. `qwen3:14b` on 16 GB+) |
 | `Ai:Ollama:Parallel` | `2` | model calls at a time (the GPU gate) |
-| `Ai:ApiBaseUrl` | (empty) | the gateway, for the calls to Content and DynamicFields |
+| `Ai:ApiBaseUrl` | (empty) | the gateway, for the calls to Content, DynamicFields and Keywords |
 | `Ai:MaxQueuedJobs` | `50` | queued jobs before 503 |
 | `Ai:JobRetentionMinutes` | `10` | how long a finished job (and its result) can be read |
 | `Ai:ChunkIntervalMs` | `120` | how often streamed text is sent |
@@ -112,10 +117,16 @@ Live messages:
   - press Optimize SEO; the language is the post's (the app's default language), not the editor's UI language;
   - the model's text streams in; if a chunk is missed or the connection drops, the panel catches up, and it polls
     while the live channel is down;
-  - the proposal is shown as a diff of current and proposed values, with the suggested keyword names as hints;
+  - the proposal is shown as a diff of current and proposed values;
+  - each suggested keyword name is shown with the concepts Keywords matched to it. The editor ticks the ones to add;
+    only exact matches start ticked. A name with no concept says the picker can add it. Without Keywords, the names
+    are shown as hints;
   - **Apply** checks that the post has not changed since the suggestion was made (else it offers to run it again),
     then opens DynamicFields' `edit-content` dialog on the post's root, group `seo`, with the proposal filled in. The
-    editor changes what they like and chooses keywords, files and categories with their lookups there. The dialog's
+    editor changes what they like and chooses keywords, files and categories with their lookups there. The ticked
+    concepts are already added to the Keyword value. The form's Keywords picker gets the names as `suggestions`
+    (chips: a click searches and matches; "Add as a new concept" when nothing matches). This needs a DynamicFields
+    with the `suggestions` parameter of `edit-content`; an older one ignores it. The dialog's
     Save is saved with Content's `PUT /api/content/posts/{id}/root` at the suggestion's version; a 409 offers a re-run.
     The studio picks the change up like any edit from outside. Apply needs the DynamicFields module;
   - Copy values puts the proposal and the keyword names on the clipboard.
@@ -221,8 +232,8 @@ http://localhost:5080/scalar. Data stays in the Docker volumes `ai-playground-da
 - **External providers (A4).** OpenAI, Azure OpenAI and OpenAI-compatible can be configured, but calls to them are
   served locally with a note. Escalation, redaction and residency rules come with them.
 - **Compose, analysis and keywords (A2, A3).** Their policies can be set; the capabilities come later.
-- **Keywords applied for you.** The keyword names are hints: turning them into concepts needs Keywords'
-  `POST /concepts/match` (plan A0-K).
+- **Keywords applied for you.** Matches are offered, never chosen: the editor ticks them or uses the picker, and
+  saves. New concepts are only created by a person, in the Keywords picker.
 - **Suggestions for a translation.** The SEO is written in the post's own language only.
 - **Layout and placement suggestions.** They need a studio contract in the platform (plan C1).
 - **Answer caching and OpenTelemetry on model calls.** Both are left out until they are shown not to keep an unloaded

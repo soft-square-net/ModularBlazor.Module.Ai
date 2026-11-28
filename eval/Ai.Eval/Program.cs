@@ -51,7 +51,7 @@ for (var i = 0; i < posts.Count; i++)
 {
     var post = posts[i];
     var reader = new EvalReader(post, i + 1);
-    var capability = new SeoCapability(reader, catalog, Options.Create(new AiOptions()));
+    var capability = new SeoCapability(reader, catalog, new NoKeywords(), Options.Create(new AiOptions()));
     var job = new AiJob($"eval-{post.Id}", "eval", "eval", "seo",
         new RouteDecision("ollama", null, args_.Endpoint, args_.Model, false, null, null), DateTimeOffset.UtcNow);
     var request = JsonSerializer.SerializeToElement(new SeoRequest(i + 1, post.Culture), JsonSerializerOptions.Web);
@@ -235,4 +235,11 @@ internal static class Repo
             if (Directory.Exists(Path.Combine(dir.FullName, "eval", "data"))) return dir.FullName;
         return Directory.GetCurrentDirectory();
     }
+}
+
+/// <summary>The eval scores the model's names, not Keywords' matching: no Keywords module.</summary>
+internal sealed class NoKeywords : IKeywordMatcher
+{
+    public Task<IReadOnlyList<TermMatch>?> MatchAsync(ConceptMatchRequest request, CallerCredentials caller, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<TermMatch>?>(null);
 }

@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Options;
 using soft.square.net.WebApi.Contracts.Tenancy;
 using soft.square.net.WebApi.Modules.Ai.UseCases;
+using soft.square.net.WebApi.Modules.Ai.UseCases.Patches;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Seo;
 
 namespace soft.square.net.WebApi.Modules.Ai.Infrastructure.Http;
@@ -157,4 +158,39 @@ public sealed class DynamicFieldsCatalog(HttpClient http, IOptions<AiOptions> op
         if (!valid && issues.Count == 0) issues.Add(new FieldIssue("/content", "DynamicFields found the values invalid."));
         return issues;
     }
+}
+
+/// <summary>
+/// <see cref="IKeywordMatcher"/> over Keywords' <c>POST /api/keywords/concepts/match</c>. Keywords is optional, so any
+/// failure (not installed: 404; no <c>keywords.read</c>: 403; unreachable; an answer it does not understand) is null,
+/// and the SEO job keeps the names as hints instead of failing.
+/// </summary>
+public sealed class KeywordsMatcher(HttpClient http, IOptions<AiOptions> options) : ModuleCall(http, options), IKeywordMatcher
+{
+    protected override string Module => "Keywords";
+
+    private sealed record TermWire(string? Term, bool? Exact, List<ConceptWire>? Matches);
+
+    private sealed record ConceptWire(int Id, string? Name, string? Type, string? Slug, double? Score);
+
+    public async Task<IReadOnlyList<TermMatch>?> MatchAsync(ConceptMatchRequest request, CallerCredentials caller, CancellationToken ct)
+    {
+        try
+        {
+            using var response = await SendAsync(HttpMethod.Post, "/api/keywords/concepts/match", request, caller, ct);
+            if (!response.IsSuccessStatusCode) return null;
+            var terms = await response.Content.ReadFromJsonAsync<List<TermWire>>(Json, ct);
+            return terms is null ? null : Map(terms);
+        }
+        catch (Exception e) when (e is ModuleUnavailableException or JsonException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    private static List<TermMatch> Map(List<TermWire> terms) =>
+    [
+        .. terms.Where(t => t.Term is { Length: > 0 }).Select(t => new TermMatch(t.Term!, t.Exact == true,
+            [.. (t.Matches ?? []).Where(m => m.Id > 0).Select(m => new ConceptMatch(m.Id, m.Name ?? "", m.Type, m.Slug, m.Score ?? 0))]))
+    ];
 }

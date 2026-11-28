@@ -21,9 +21,13 @@
   The proposal (GET /jobs/{id}/result) is shown as a diff of the seo values; nothing changes in the post until Apply.
   The language is the post's: the app's default language (Content keeps a post in it; translations are overlays).
   Apply opens DynamicFields' edit-content dialog on the post's root, group seo, with the proposal filled in. Keywords,
-  files, categories and lookup values are never written by the model: the editor chooses them there with their lookups
-  (the model's keyword names are shown as hints). The dialog's Save is saved with Content's PUT /posts/{id}/root at
-  the version the suggestion was made on; a newer post (409) offers to run the suggestion again.
+  files, categories and lookup values are never written by the model: the editor chooses them there with their lookups.
+  The model's keyword names come with the concepts Keywords matched to them (POST /concepts/match, run by the job as
+  the user): the editor ticks concepts here (only exact matches start ticked), the ticked ones are added to the Keyword
+  value the form opens with, and the form's Keywords picker gets the names as suggestions (a click searches and
+  matches; "Add as a new concept" when nothing matches). Without Keywords the names are hints. The dialog's Save is
+  saved with Content's PUT /posts/{id}/root at the version the suggestion was made on; a newer post (409) offers to run
+  the suggestion again.
 *@
 
 <div class="ai-panel">
@@ -103,15 +107,47 @@
 
       @foreach (var patch in _result.Patches.Where(p => p.Keywords is { Candidates.Count: > 0 }))
       {
+        var rows = KeywordChoices.Rows(patch.Keywords!);
         <div class="ai-keywords">
           <div class="ai-small ai-muted">@L["Suggested keywords"]</div>
-          <div class="ai-chips">
-            @foreach (var candidate in patch.Keywords!.Candidates)
-            {
-              <span class="mn-chip" dir="auto">@candidate.Label</span>
-            }
-          </div>
-          <p class="ai-small ai-muted">@L["Choose them with the Keywords lookup in the form; the assistant never sets keywords itself."]</p>
+          @if (rows.All(r => r.State == KeywordRowState.Hint))
+          {
+            <div class="ai-chips">
+              @foreach (var row in rows)
+              {
+                <span class="mn-chip" dir="auto">@row.Label</span>
+              }
+            </div>
+            <p class="ai-small ai-muted">@L["Choose them with the Keywords lookup in the form; the assistant never sets keywords itself."]</p>
+          }
+          else
+          {
+            <ul class="ai-keyword-rows">
+              @foreach (var row in rows)
+              {
+                <li class="ai-keyword-row">
+                  <span class="ai-keyword-name" dir="auto">@row.Label</span>
+                  @if (row.State == KeywordRowState.NoMatch)
+                  {
+                    <span class="ai-small ai-muted">@L["No concept yet: the picker offers to add it."]</span>
+                  }
+                  else
+                  {
+                    <span class="ai-chips">
+                      @foreach (var choice in row.Choices)
+                      {
+                        var on = _ticked.Contains(choice.Id);
+                        <button type="button" class="mn-chip ai-match @(choice.Exact ? "ai-exact" : "") @(on ? "ai-on" : "")" dir="auto"
+                                aria-pressed="@(on ? "true" : "false")" title="@(choice.Exact ? L["Same name"].Value : choice.Type)"
+                                @onclick="() => Toggle(choice.Id)">@(on ? "✓ " : "")@choice.Name</button>
+                      }
+                    </span>
+                  }
+                </li>
+              }
+            </ul>
+            <p class="ai-small ai-muted">@L["Tick the concepts to add; Apply adds them to the form, where its Keywords picker also lists these names. Nothing is saved until you save there."]</p>
+          }
         </div>
       }
 
@@ -152,6 +188,7 @@
   private const string ValuesDialog = "Module.DynamicFields/edit-content";
 
   private string _culture = "ar";
+  private HashSet<int> _ticked = [];
   private bool _stale;
   private bool _applied;
   private IAsyncDisposable? _subscription;
@@ -175,6 +212,14 @@
   };
 
   private bool CanApply => Dialogs.IsAvailable(ValuesDialog);
+
+  /// <summary>The keyword names of the result, with what Keywords matched.</summary>
+  private KeywordsPatch? Keywords => _result?.Patches.FirstOrDefault(p => p.Keywords is not null)?.Keywords;
+
+  private void Toggle(int conceptId)
+  {
+    if (!_ticked.Remove(conceptId)) _ticked.Add(conceptId);
+  }
 
   private string LanguageName => _culture == "en" ? "English" : "العربية";
 
@@ -201,6 +246,7 @@
   {
     if (PostId is not { } postId) return;
     _result = null;
+    _ticked = [];
     _stale = false;
     _applied = false;
     _text = new();
@@ -295,6 +341,7 @@
     try
     {
       _result = await Api.GetJobResultAsync(job.Id);
+      _ticked = Keywords is { } keywords ? KeywordChoices.Initial(keywords) : [];
     }
     catch (Exception ex) when (!_disposed)
     {
@@ -365,13 +412,16 @@
     }
 
     var content = values?.Values is { } set ? Merge(post.Document.Content, set.Set) : post.Document.Content;
+    // Only the concepts the editor ticked go in; the form's Keywords picker gets the names to look for.
+    if (Keywords is { } keywords) content = KeywordChoices.Into(content, keywords, _ticked);
     var result = await Dialogs.ShowAsync(ValuesDialog, new
     {
       field = post.Document.SchemaId,
       version = post.Document.SchemaVersion,
       content,
       style = post.Document.Style,
-      group = values?.Values?.Group ?? "seo"
+      group = values?.Values?.Group ?? "seo",
+      suggestions = Keywords is { } names ? KeywordChoices.Suggestions(names) : null
     });
     if (result.Canceled || result.As<RootValues>() is not { } edited) return;
 

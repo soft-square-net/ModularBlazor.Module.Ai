@@ -12,7 +12,7 @@ namespace soft.square.net.WebApi.Modules.Ai.UseCases.Patches;
 /// <item><c>layout</c> (<see cref="Layout"/>): theme-token changes in one studio view, applied on the studio's undo stack (A2).</item>
 /// <item><c>placement</c> (<see cref="Placement"/>): a content to attach to a region (A2/S2).</item>
 /// <item><c>keywords</c> (<see cref="Keywords"/>): keyword names the model proposed (candidates), for the editor to choose
-/// with the Keywords lookup; matched to concepts once Keywords can (A0-K).</item>
+/// with the Keywords picker, with the concepts Keywords matched to each (A1-K).</item>
 /// </list>
 /// </summary>
 public sealed record SuggestionPatch(
@@ -54,10 +54,28 @@ public sealed record LayoutOp(string Op, string Path, string? Token = null, Json
 /// <summary>Attach <see cref="ContentId"/> to the region <see cref="RegionId"/>.</summary>
 public sealed record PlacementPatch(string RegionId, Guid ContentId);
 
-/// <summary>Existing concepts to tag the post with, and labels that match no concept yet (for an editor to create or drop).</summary>
-public sealed record KeywordsPatch(IReadOnlyList<int> ConceptIds, IReadOnlyList<KeywordCandidate> Candidates);
+/// <summary>
+/// Keyword names the model proposed (<see cref="Candidates"/>), each with the concepts Keywords found for it. The model
+/// never chooses a concept, and neither does the server: <see cref="ConceptIds"/> stays empty, and the editor chooses in
+/// DynamicFields' form (the Keywords picker gets the names as suggestions). <see cref="Fields"/>: the post's Keyword values
+/// the names are for. <see cref="Matched"/>: false when Keywords could not be asked (not installed, not reachable, or the
+/// caller lacks <c>keywords.read</c>); the names are then hints only.
+/// </summary>
+public sealed record KeywordsPatch(IReadOnlyList<int> ConceptIds, IReadOnlyList<KeywordCandidate> Candidates,
+    IReadOnlyList<KeywordValue>? Fields = null, bool Matched = false);
 
-public sealed record KeywordCandidate(string Label, string Culture);
+/// <summary>
+/// A name the model proposed, in <see cref="Culture"/>, and the concepts like it (best first, at most five).
+/// <see cref="Exact"/>: the best one has that very name (Keywords' folding: case, accents, Arabic letter forms, ta marbuta
+/// and a leading ال ignored); only an exact match may start out ticked in the panel.
+/// </summary>
+public sealed record KeywordCandidate(string Label, string Culture, IReadOnlyList<ConceptMatch>? Matches = null, bool Exact = false);
+
+/// <summary>A concept Keywords matched to a name: its id (what a Keyword value holds), name in the post's language, type, slug, score.</summary>
+public sealed record ConceptMatch(int Id, string Name, string? Type, string? Slug, double Score);
+
+/// <summary>A Keyword value of the group (<see cref="Key"/>), holding a list of concept ids or one (<see cref="Multiple"/>).</summary>
+public sealed record KeywordValue(string Key, bool Multiple);
 
 /// <summary>A problem found in a suggestion (a validation issue that remained) or with the request (no seo values).</summary>
 public sealed record AiIssue(string Code, string Message, string? Path = null);

@@ -37,6 +37,12 @@
 .ai-diff { display: grid; gap: 8px; }
 .ai-keywords { display: grid; gap: 4px; }
 .ai-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.ai-keyword-rows { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.ai-keyword-row { display: grid; gap: 2px; }
+.ai-keyword-name { font-weight: 600; }
+.ai-match { cursor: pointer; border: 1px solid var(--mud-palette-lines-default); background: transparent; color: inherit; font: inherit; }
+.ai-match.ai-exact { border-color: var(--mud-palette-success); }
+.ai-match.ai-on { background: var(--mud-palette-primary); color: var(--mud-palette-primary-text); border-color: var(--mud-palette-primary); }
 .ai-diff-row { display: grid; gap: 2px; }
 .ai-diff-old { text-decoration: line-through; color: var(--mud-palette-text-secondary); }
 .ai-diff-new { padding-inline-start: 6px; border-inline-start: 3px solid var(--mud-palette-success); }

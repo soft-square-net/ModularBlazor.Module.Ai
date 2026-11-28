@@ -22,7 +22,7 @@ public static class InfrastructureServiceExtensions
     /// <item>the module's HTTP handler (<see cref="ModuleHttp"/>, disposed with the container), the model clients
     /// (<see cref="ChatClientFactory"/>) and the API-key protector (over the host's Data Protection);</item>
     /// <item>the GPU gate, the job store and queue (singletons: one per replica), and the job runner (a hosted service);</item>
-    /// <item>the calls to Content and DynamicFields, as the caller.</item>
+    /// <item>the calls to Content, DynamicFields and (optional) Keywords, as the caller.</item>
     /// </list>
     /// </summary>
     public static IServiceCollection AddInfrastructureServices(this IServiceCollection services)
@@ -43,6 +43,8 @@ public static class InfrastructureServiceExtensions
         services.AddTransient<IPostReader>(sp => new ContentPostReader(sp.GetRequiredService<ModuleHttp>().Create(calls),
             sp.GetRequiredService<IOptions<AiOptions>>()));
         services.AddTransient<IFieldCatalog>(sp => new DynamicFieldsCatalog(sp.GetRequiredService<ModuleHttp>().Create(calls),
+            sp.GetRequiredService<IOptions<AiOptions>>()));
+        services.AddTransient<IKeywordMatcher>(sp => new KeywordsMatcher(sp.GetRequiredService<ModuleHttp>().Create(calls),
             sp.GetRequiredService<IOptions<AiOptions>>()));
         return services;
     }
