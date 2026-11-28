@@ -35,6 +35,8 @@
 .ai-stream { max-height: 12em; overflow: auto; margin: 0; padding: 8px; font-size: .75rem; white-space: pre-wrap; word-break: break-word;
   background: var(--mud-palette-background-gray); border-radius: 4px; }
 .ai-diff { display: grid; gap: 8px; }
+.ai-keywords { display: grid; gap: 4px; }
+.ai-chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .ai-diff-row { display: grid; gap: 2px; }
 .ai-diff-old { text-decoration: line-through; color: var(--mud-palette-text-secondary); }
 .ai-diff-new { padding-inline-start: 6px; border-inline-start: 3px solid var(--mud-palette-success); }

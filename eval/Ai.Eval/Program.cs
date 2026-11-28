@@ -1,9 +1,11 @@
 // The SEO eval of Module.Ai. For every post in eval/data/*.jsonl it runs the module's SeoCapability (the same prompt,
-// schema, parsing and repair retry as in production) against an Ollama model, then scores the proposal:
-//   schema   the answer passed the check (required values, types, maxLength, maxItems), after at most one repair;
-//   lengths  metaTitle 20-60 characters, metaDescription 70-160 (the newsroom's SEO rules);
-//   keywords token F1 between the proposed and the reference keywords (Arabic normalized: diacritics, alef forms,
-//            taa marbuta, alef maqsura, the article "al");
+// schema, parsing and repair retry as in production) against an Ollama model, on the starter post kind's seo group
+// (a description of at most 300 characters, and Keyword references), then scores the proposal:
+//   schema   the answer passed the check (the description is required text of at most 300 characters), after at most
+//            one repair;
+//   lengths  the description is 70-300 characters;
+//   keywords token F1 between the keyword names the model proposed (the candidates the editor looks up) and the
+//            reference keywords (Arabic normalized: diacritics, alef forms, taa marbuta, alef maqsura, the article "al");
 //   latency  seconds per post (p50, p95), the repair included.
 // Writes every answer and score to eval/results/{model}-{time}.jsonl and prints the summary per language.
 //
@@ -68,10 +70,12 @@ for (var i = 0; i < posts.Count; i++)
     }
 
     watch.Stop();
-    var proposal = outcome?.Patches.FirstOrDefault()?.Values?.Set;
-    var score = Score.Of(post, proposal, outcome is { Invalid: false, Patches.Count: > 0 }, watch.Elapsed, usage, error);
+    var proposal = outcome?.Patches.FirstOrDefault(p => p.Values is not null)?.Values?.Set;
+    string[] keywords = [.. outcome?.Patches.FirstOrDefault(p => p.Keywords is not null)?.Keywords?.Candidates.Select(c => c.Label) ?? []];
+    var valid = outcome is { Invalid: false } && proposal is not null;
+    var score = Score.Of(post, proposal, keywords, valid, watch.Elapsed, usage, error);
     scores.Add(score);
-    await output.WriteLineAsync(JsonSerializer.Serialize(new { post.Id, post.Culture, proposal, score, issues = outcome?.Issues }, JsonSerializerOptions.Web));
+    await output.WriteLineAsync(JsonSerializer.Serialize(new { post.Id, post.Culture, proposal, keywords, score, issues = outcome?.Issues }, JsonSerializerOptions.Web));
     Console.WriteLine($"  {post.Id}: schema {(score.Schema ? "ok" : "FAIL")}, lengths {(score.Lengths ? "ok" : "no")}, keywords F1 {score.KeywordF1:0.00}, {score.Seconds:0.0}s{(error is null ? "" : $" ({error})")}");
 }
 
@@ -98,18 +102,13 @@ static string Safe(string name) => string.Concat(name.Select(c => char.IsLetterO
 /// <summary>One post of the eval set, with the values an editor would write.</summary>
 internal sealed record EvalPost(string Id, string Culture, string Title, string Body, EvalReference Reference);
 
-internal sealed record EvalReference(string MetaTitle, string MetaDescription, string[] Keywords);
+internal sealed record EvalReference(string Description, string[] Keywords);
 
 internal sealed record Score(string Culture, bool Schema, bool Lengths, double KeywordF1, double Seconds, long Tokens, string? Error)
 {
-    public static Score Of(EvalPost post, JsonElement? proposal, bool valid, TimeSpan elapsed, UsageTally usage, string? error)
+    public static Score Of(EvalPost post, JsonElement? proposal, string[] keywords, bool valid, TimeSpan elapsed, UsageTally usage, string? error)
     {
-        var title = Text(proposal, "metaTitle");
-        var description = Text(proposal, "metaDescription");
-        var keywords = proposal is { ValueKind: JsonValueKind.Object } p && p.TryGetProperty("keywords", out var k) && k.ValueKind == JsonValueKind.Array
-            ? k.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()!).ToArray()
-            : [];
-        var lengths = title.Length is >= 20 and <= 60 && description.Length is >= 70 and <= 160;
+        var lengths = Text(proposal, "description").Length is >= 70 and <= EvalCatalog.MaxDescription;
         return new Score(post.Culture, valid, lengths, Overlap.F1(keywords, post.Reference.Keywords), elapsed.TotalSeconds,
             usage.InputTokens + usage.OutputTokens, error);
     }
@@ -169,12 +168,14 @@ internal sealed class EvalReader(EvalPost post, int id) : IPostReader
 }
 
 /// <summary>
-/// A newsroom article field as DynamicFields would publish it (the main values and the seo group), and its check:
-/// required, types, maxLength and maxItems, with DynamicFields' issue paths (/content/{key}).
+/// The starter post kind as DynamicFields publishes it (main values, and the seo group: a description of at most 300
+/// characters and Keyword references, which hold concept ids), and its check of the description, with DynamicFields'
+/// issue paths (/content/{key}). The keywords are never written by the model, so there is nothing of theirs to check.
 /// </summary>
 internal sealed class EvalCatalog : IFieldCatalog
 {
-    public const string FieldKey = "news-article";
+    public const string FieldKey = "post";
+    public const int MaxDescription = 300;
 
     private static readonly JsonElement Schema = JsonDocument.Parse("""
         {
@@ -182,11 +183,11 @@ internal sealed class EvalCatalog : IFieldCatalog
           "properties": {
             "headline": { "type": "string", "title": "Headline", "x-group": "main" },
             "body": { "type": "string", "title": "Body", "x-group": "main" },
-            "metaTitle": { "type": "string", "title": "Meta title", "description": "The title in search results.", "maxLength": 60, "x-group": "seo" },
-            "metaDescription": { "type": "string", "title": "Meta description", "description": "The summary in search results and shares.", "maxLength": 160, "x-group": "seo" },
-            "keywords": { "type": "array", "title": "Keywords", "items": { "type": "string", "maxLength": 40 }, "maxItems": 8, "x-group": "seo" }
+            "description": { "type": "string", "title": "Description", "description": "The summary in search results and shares.", "minLength": 1, "maxLength": 300, "x-group": "seo", "x-schemaOrg": "description" },
+            "keywords": { "type": "array", "title": "Keywords", "x-group": "seo", "x-schemaOrg": "keywords",
+                          "items": { "type": "string", "minLength": 1, "maxLength": 64, "x-reference": "keyword" } }
           },
-          "required": ["headline"]
+          "required": ["headline", "description"]
         }
         """).RootElement;
 
@@ -197,31 +198,12 @@ internal sealed class EvalCatalog : IFieldCatalog
         CallerCredentials caller, CancellationToken ct)
     {
         var issues = new List<FieldIssue>();
-        var properties = Schema.GetProperty("properties");
-        foreach (var key in new[] { "metaTitle", "metaDescription", "keywords" })
-        {
-            var rule = properties.GetProperty(key);
-            if (!content.TryGetProperty(key, out var value)) { issues.Add(new($"/content/{key}", "Required.")); continue; }
-            if (rule.GetProperty("type").GetString() == "string")
-            {
-                if (value.ValueKind != JsonValueKind.String) issues.Add(new($"/content/{key}", "Must be text."));
-                else if (value.GetString()!.Length > rule.GetProperty("maxLength").GetInt32())
-                    issues.Add(new($"/content/{key}", $"At most {rule.GetProperty("maxLength").GetInt32()} characters (it has {value.GetString()!.Length})."));
-                else if (string.IsNullOrWhiteSpace(value.GetString())) issues.Add(new($"/content/{key}", "Must not be empty."));
-            }
-            else if (value.ValueKind != JsonValueKind.Array) issues.Add(new($"/content/{key}", "Must be a list."));
-            else
-            {
-                if (value.GetArrayLength() > rule.GetProperty("maxItems").GetInt32()) issues.Add(new($"/content/{key}", "At most 8 keywords."));
-                var index = 0;
-                foreach (var item in value.EnumerateArray())
-                {
-                    if (item.ValueKind != JsonValueKind.String || item.GetString()!.Length is 0 or > 40)
-                        issues.Add(new($"/content/{key}/{index}", "A keyword is 1 to 40 characters."));
-                    index++;
-                }
-            }
-        }
+        const string path = "/content/description";
+        if (!content.TryGetProperty("description", out var value)) issues.Add(new(path, "Required."));
+        else if (value.ValueKind != JsonValueKind.String) issues.Add(new(path, "Must be text."));
+        else if (string.IsNullOrWhiteSpace(value.GetString())) issues.Add(new(path, "Must not be empty."));
+        else if (value.GetString()!.Length > MaxDescription)
+            issues.Add(new(path, $"At most {MaxDescription} characters (it has {value.GetString()!.Length})."));
         return Task.FromResult<IReadOnlyList<FieldIssue>>(issues);
     }
 }

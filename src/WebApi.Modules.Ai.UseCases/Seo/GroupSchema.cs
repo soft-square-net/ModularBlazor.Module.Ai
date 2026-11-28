@@ -4,17 +4,38 @@ using System.Text.Json.Nodes;
 namespace soft.square.net.WebApi.Modules.Ai.UseCases.Seo;
 
 /// <summary>
-/// The part of a field's content schema that belongs to one value group, as the JSON Schema a model must answer with:
-/// only the group's properties (those whose <c>x-group</c> is the group), every one of them required, nothing else
-/// allowed. The platform's <c>x-*</c> annotations are removed (models and their JSON grammars do not need them); the
-/// titles and descriptions stay, since they tell the model what each value is for.
+/// One value group of a field (e.g. <c>seo</c>) as the model sees it.
+/// </summary>
+/// <param name="Schema">The JSON Schema the model answers with: every property required, nothing else allowed.</param>
+/// <param name="Keys">The group's values the model writes (text, numbers, choices).</param>
+/// <param name="KeywordKeys">The group's Keyword values (Keywords concept ids). The model proposes labels for them in
+/// <see cref="GroupSchema.KeywordLabels"/>; the editor chooses the concepts with the Keywords lookup.</param>
+/// <param name="ChosenKeys">Every value of the group that is only chosen with a lookup or a picker, never written:
+/// keywords, files (assets), categories (terms) and lookup values. <see cref="KeywordKeys"/> is a part of it.</param>
+public sealed record GroupShape(JsonObject Schema, IReadOnlyList<string> Keys, IReadOnlyList<string> KeywordKeys, IReadOnlyList<string> ChosenKeys);
+
+/// <summary>
+/// Reads a value group out of a field's content schema (the properties whose <c>x-group</c> is the group).
+/// <para>
+/// Values that point at something by id are left out of the model's schema: references (<c>x-reference</c>: keyword,
+/// asset, term) and lookups (<c>x-lookup</c>). They are chosen with the owning module's lookup or picker, in the
+/// DynamicFields editor, never typed and never written by a model (it would invent ids that only a length check sees).
+/// Keyword values get one list of labels instead (<see cref="KeywordLabels"/>), shown to the editor as candidates.
+/// </para>
+/// <para>The platform's <c>x-*</c> annotations are removed from what the model sees; titles, descriptions and limits stay.</para>
 /// </summary>
 public static class GroupSchema
 {
     public const string SeoGroup = "seo";
 
-    /// <summary>The group's schema and its keys, in the field's order; null when the field has no value in the group.</summary>
-    public static (JsonObject Schema, IReadOnlyList<string> Keys)? Extract(JsonElement contentSchema, string group)
+    /// <summary>The model's property for keyword labels (never a value of the field).</summary>
+    public const string KeywordLabels = "keywordLabels";
+
+    public const int MaxKeywordLabels = 8;
+    public const int MaxKeywordLabelLength = 60;
+
+    /// <summary>The group's shape; null when the group has nothing the model can propose.</summary>
+    public static GroupShape? Extract(JsonElement contentSchema, string group)
     {
         if (contentSchema.ValueKind != JsonValueKind.Object
             || !contentSchema.TryGetProperty("properties", out var properties)
@@ -23,23 +44,42 @@ public static class GroupSchema
 
         var picked = new JsonObject();
         var keys = new List<string>();
+        var keywordKeys = new List<string>();
+        var chosenKeys = new List<string>();
         foreach (var property in properties.EnumerateObject())
         {
             if (!property.Value.TryGetProperty("x-group", out var g) || g.ValueKind != JsonValueKind.String || g.GetString() != group)
                 continue;
+            var (reference, lookup) = PointsAt(property.Value);
+            if (reference is not null || lookup)
+            {
+                chosenKeys.Add(property.Name);
+                if (reference == "keyword" && !lookup) keywordKeys.Add(property.Name);
+                continue;
+            }
             picked[property.Name] = WithoutAnnotations(JsonNode.Parse(property.Value.GetRawText())!);
             keys.Add(property.Name);
         }
 
-        if (keys.Count == 0) return null;
+        if (keywordKeys.Count > 0)
+            picked[KeywordLabels] = new JsonObject
+            {
+                ["type"] = "array",
+                ["title"] = "Keywords",
+                ["description"] = "The people, places, organizations and topics the post is about, most important first, each as a short name.",
+                ["items"] = new JsonObject { ["type"] = "string", ["minLength"] = 1, ["maxLength"] = MaxKeywordLabelLength },
+                ["maxItems"] = MaxKeywordLabels
+            };
+
+        if (picked.Count == 0) return null;
         var schema = new JsonObject
         {
             ["type"] = "object",
             ["properties"] = picked,
-            ["required"] = new JsonArray([.. keys.Select(k => (JsonNode)k)]),
+            ["required"] = new JsonArray([.. picked.Select(p => (JsonNode)p.Key)]),
             ["additionalProperties"] = false
         };
-        return (schema, keys);
+        return new GroupShape(schema, keys, keywordKeys, chosenKeys);
     }
 
     /// <summary>The values of <paramref name="keys"/> in <paramref name="content"/> (missing ones left out).</summary>
@@ -61,6 +101,31 @@ public static class GroupSchema
             if (proposed.TryGetPropertyValue(key, out var value))
                 merged[key] = value?.DeepClone();
         return JsonSerializer.SerializeToElement(merged);
+    }
+
+    /// <summary>The keyword labels of an answer: trimmed, without duplicates (ignoring case), at most <see cref="MaxKeywordLabels"/>.</summary>
+    public static IReadOnlyList<string> Labels(JsonObject answer)
+    {
+        if (!answer.TryGetPropertyValue(KeywordLabels, out var node) || node is not JsonArray list) return [];
+        return [.. list.Select(n => n is JsonValue v && v.TryGetValue<string>(out var s) ? s.Trim() : "")
+            .Where(s => s.Length is > 0 and <= MaxKeywordLabelLength)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(MaxKeywordLabels)];
+    }
+
+    /// <summary>What a value points at: its <c>x-reference</c> (on the value or its items), and whether it is a lookup.</summary>
+    private static (string? Reference, bool Lookup) PointsAt(JsonElement value)
+    {
+        string? reference = null;
+        var lookup = false;
+        var parts = value.TryGetProperty("items", out var items) ? new[] { value, items } : [value];
+        foreach (var part in parts)
+        {
+            if (part.ValueKind != JsonValueKind.Object) continue;
+            if (part.TryGetProperty("x-reference", out var r) && r.ValueKind == JsonValueKind.String) reference ??= r.GetString();
+            if (part.TryGetProperty("x-lookup", out _)) lookup = true;
+        }
+        return (reference, lookup);
     }
 
     private static JsonNode WithoutAnnotations(JsonNode node)

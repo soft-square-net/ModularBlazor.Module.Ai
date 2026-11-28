@@ -67,9 +67,14 @@ A job belongs to the user who started it: anyone else (another user, another ten
    and takes the `seo` group's JSON Schema.
 4. The model answers with JSON constrained by that schema, and DynamicFields `validate-node` checks it. One repair
    round sends the model the issues.
+
+   Values that are **chosen, not written**, are never in the model's schema: Keyword, file (asset) and category (term)
+   references and Lookup values. The editor chooses them with their lookups and pickers in DynamicFields' form. For
+   Keyword values the model proposes names instead (`keywordLabels`), returned as a `keywords` patch of candidates.
 5. The streamed text reaches the browser on the user's live topic `user:{id}` (live messages below). The proposal is
-   one `values` SuggestionPatch, with the current values next to the proposed ones. **Nothing is saved**: the editor
-   applies it in the studio.
+   a `values` SuggestionPatch, with the current values next to the proposed ones, plus a `keywords` patch when the
+   group has Keyword values. **Nothing is saved** until the editor applies it and saves (Client, below).
+   The language is the post's: the app's default language.
 6. Usage is recorded: tokens, time and outcome, never the text.
 
 Live messages:
@@ -104,13 +109,16 @@ Live messages:
   - the providers: add, edit, test or delete, and set or remove an external provider's key;
   - this month's usage.
 - **Assistant** dock panel in the Content Designer studio, for the open post (needs `ai.use`):
-  - choose the language and press Optimize SEO;
+  - press Optimize SEO; the language is the post's (the app's default language), not the editor's UI language;
   - the model's text streams in; if a chunk is missed or the connection drops, the panel catches up, and it polls
     while the live channel is down;
-  - the proposal is shown as a diff of current and proposed values.
-
-  **Apply** is disabled until the Content Designer offers `IStudioCommands` (plan A0); until then, Copy values puts
-  the proposal on the clipboard.
+  - the proposal is shown as a diff of current and proposed values, with the suggested keyword names as hints;
+  - **Apply** checks that the post has not changed since the suggestion was made (else it offers to run it again),
+    then opens DynamicFields' `edit-content` dialog on the post's root, group `seo`, with the proposal filled in. The
+    editor changes what they like and chooses keywords, files and categories with their lookups there. The dialog's
+    Save is saved with Content's `PUT /api/content/posts/{id}/root` at the suggestion's version; a 409 offers a re-run.
+    The studio picks the change up like any edit from outside. Apply needs the DynamicFields module;
+  - Copy values puts the proposal and the keyword names on the clipboard.
 
 Texts are in English and Arabic (`src/Module.Ai/i18n/ar.json`).
 
@@ -207,7 +215,10 @@ http://localhost:5080/scalar. Data stays in the Docker volumes `ai-playground-da
 - **External providers (A4).** OpenAI, Azure OpenAI and OpenAI-compatible can be configured, but calls to them are
   served locally with a note. Escalation, redaction and residency rules come with them.
 - **Compose, analysis and keywords (A2, A3).** Their policies can be set; the capabilities come later.
-- **Apply in the studio.** It needs the Content Designer's `IStudioCommands` (A0).
+- **Keywords applied for you.** The keyword names are hints: turning them into concepts needs Keywords'
+  `POST /concepts/match` (plan A0-K).
+- **Suggestions for a translation.** The SEO is written in the post's own language only.
+- **Layout and placement suggestions.** They need a studio contract in the platform (plan C1).
 - **Answer caching and OpenTelemetry on model calls.** Both are left out until they are shown not to keep an unloaded
   module in memory.
 

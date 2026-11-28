@@ -1,5 +1,12 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Options;
+using soft.square.net.WebApi.Modules.Ai.UseCases;
+using soft.square.net.WebApi.Modules.Ai.UseCases.Jobs;
+using soft.square.net.WebApi.Modules.Ai.UseCases.Patches;
+using soft.square.net.WebApi.Modules.Ai.UseCases.Routing;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Seo;
 
 namespace soft.square.net.WebApi.Modules.Ai.UnitTests.Seo;
@@ -19,22 +26,39 @@ public sealed class GroupSchemaTests
         }
         """).RootElement;
 
+    /// <summary>The starter post kind's seo group: a description, and Keyword references (concept ids).</summary>
+    internal static readonly JsonElement StarterPost = JsonDocument.Parse("""
+        {
+          "type": "object",
+          "properties": {
+            "headline": { "type": "string", "x-group": "main" },
+            "description": { "type": "string", "maxLength": 300, "x-group": "seo" },
+            "keywords": { "type": "array", "x-group": "seo",
+                          "items": { "type": "string", "minLength": 1, "maxLength": 64, "x-reference": "keyword" } },
+            "image": { "type": "string", "x-group": "seo", "x-reference": "asset" },
+            "section": { "type": "object", "x-group": "seo", "x-lookup": { "key": "taxonomies.terms" } },
+            "category": { "type": "array", "x-group": "seo", "items": { "type": "string", "x-reference": "term" } }
+          },
+          "required": ["headline", "description"]
+        }
+        """).RootElement;
+
     [Fact]
     public void Extract_keeps_only_the_groups_values_all_required_and_nothing_else()
     {
-        var (schema, keys) = GroupSchema.Extract(ContentSchema, GroupSchema.SeoGroup)!.Value;
+        var group = GroupSchema.Extract(ContentSchema, GroupSchema.SeoGroup)!;
 
-        keys.ShouldBe(["metaTitle", "metaDescription"]);
-        schema["properties"]!.AsObject().Select(p => p.Key).ShouldBe(["metaTitle", "metaDescription"]);
-        schema["required"]!.AsArray().Select(n => n!.GetValue<string>()).ShouldBe(["metaTitle", "metaDescription"]);
-        schema["additionalProperties"]!.GetValue<bool>().ShouldBeFalse();
+        group.Keys.ShouldBe(["metaTitle", "metaDescription"]);
+        group.Schema["properties"]!.AsObject().Select(p => p.Key).ShouldBe(["metaTitle", "metaDescription"]);
+        group.Schema["required"]!.AsArray().Select(n => n!.GetValue<string>()).ShouldBe(["metaTitle", "metaDescription"]);
+        group.Schema["additionalProperties"]!.GetValue<bool>().ShouldBeFalse();
     }
 
     [Fact]
     public void Extract_strips_the_platforms_annotations_but_keeps_titles_and_limits()
     {
-        var (schema, _) = GroupSchema.Extract(ContentSchema, GroupSchema.SeoGroup)!.Value;
-        var title = schema["properties"]!["metaTitle"]!.AsObject();
+        var group = GroupSchema.Extract(ContentSchema, GroupSchema.SeoGroup)!;
+        var title = group.Schema["properties"]!["metaTitle"]!.AsObject();
 
         title.ContainsKey("x-group").ShouldBeFalse();
         title.ContainsKey("x-widget").ShouldBeFalse();
@@ -43,10 +67,69 @@ public sealed class GroupSchemaTests
     }
 
     [Fact]
+    public void Keywords_files_categories_and_lookups_are_never_in_the_models_schema()
+    {
+        var group = GroupSchema.Extract(StarterPost, GroupSchema.SeoGroup)!;
+
+        group.Keys.ShouldBe(["description"]);
+        group.KeywordKeys.ShouldBe(["keywords"]);
+        group.ChosenKeys.ShouldBe(["keywords", "image", "section", "category"]);
+        group.Schema["properties"]!.AsObject().Select(p => p.Key).ShouldBe(["description", GroupSchema.KeywordLabels]);
+        group.Schema["required"]!.AsArray().Select(n => n!.GetValue<string>()).ShouldBe(["description", GroupSchema.KeywordLabels]);
+        group.Schema.ToJsonString().ShouldNotContain("x-");
+    }
+
+    [Fact]
+    public void Keyword_labels_are_short_names_with_a_limit()
+    {
+        var labels = GroupSchema.Extract(StarterPost, GroupSchema.SeoGroup)!.Schema["properties"]![GroupSchema.KeywordLabels]!;
+
+        labels["type"]!.GetValue<string>().ShouldBe("array");
+        labels["maxItems"]!.GetValue<int>().ShouldBe(GroupSchema.MaxKeywordLabels);
+        labels["items"]!["type"]!.GetValue<string>().ShouldBe("string");
+    }
+
+    [Fact]
+    public void A_group_of_references_only_still_asks_for_keyword_labels()
+    {
+        var schema = JsonDocument.Parse("""
+            { "properties": { "keywords": { "type": "array", "x-group": "seo", "items": { "type": "string", "x-reference": "keyword" } } } }
+            """).RootElement;
+
+        var group = GroupSchema.Extract(schema, GroupSchema.SeoGroup)!;
+
+        group.Keys.ShouldBeEmpty();
+        group.Schema["properties"]!.AsObject().Select(p => p.Key).ShouldBe([GroupSchema.KeywordLabels]);
+    }
+
+    [Fact]
+    public void A_group_with_nothing_to_write_or_name_gives_nothing()
+    {
+        var schema = JsonDocument.Parse("""
+            { "properties": { "image": { "type": "string", "x-group": "seo", "x-reference": "asset" } } }
+            """).RootElement;
+
+        GroupSchema.Extract(schema, GroupSchema.SeoGroup).ShouldBeNull();
+    }
+
+    [Fact]
     public void A_field_without_the_group_gives_nothing()
     {
         GroupSchema.Extract(ContentSchema, "social").ShouldBeNull();
         GroupSchema.Extract(JsonDocument.Parse("{}").RootElement, "seo").ShouldBeNull();
+    }
+
+    [Fact]
+    public void Labels_are_trimmed_unique_and_limited()
+    {
+        var answer = new JsonObject
+        {
+            [GroupSchema.KeywordLabels] = new JsonArray("Floods", " floods ", "", "Cairo", 3, new string('x', 200),
+                "a", "b", "c", "d", "e", "f", "g")
+        };
+
+        GroupSchema.Labels(answer).ShouldBe(["Floods", "Cairo", "a", "b", "c", "d", "e", "f"]);
+        GroupSchema.Labels(new JsonObject()).ShouldBeEmpty();
     }
 
     [Fact]
@@ -111,5 +194,97 @@ public sealed class SeoAnswerTests
         ];
 
         SeoCapability.OnlyAbout(issues, Keys).Select(i => i.Message).ShouldBe(["too long", "nested"]);
+    }
+}
+
+public sealed class SeoCapabilityTests
+{
+    private static readonly PostForAi Post = new(7, 12, "Floods in Alexandria", "post", 3,
+        JsonDocument.Parse("""{ "headline": "Floods", "description": "", "keywords": ["41"] }""").RootElement,
+        JsonDocument.Parse("{}").RootElement, ["Heavy rain flooded streets in Alexandria on Monday."]);
+
+    [Fact]
+    public async Task The_model_writes_the_description_and_only_names_keywords()
+    {
+        var fields = new Catalog();
+        var run = Run(new ScriptedChat("""{ "description": "Heavy rain flooded Alexandria's streets on Monday.", "keywordLabels": ["Alexandria", "Floods"], "keywords": ["999"] }"""));
+
+        var outcome = await Capability(fields).RunAsync(run, CancellationToken.None);
+
+        outcome.Invalid.ShouldBeFalse();
+        outcome.Patches.Count.ShouldBe(2);
+
+        var values = outcome.Patches.Single(p => p.Target == PatchTargets.Values);
+        values.BaseVersion.ShouldBe(12);
+        values.Values!.Culture.ShouldBe("en");
+        values.Values.Set.EnumerateObject().Select(p => p.Name).ShouldBe(["description"]);
+
+        var keywords = outcome.Patches.Single(p => p.Target == PatchTargets.Keywords).Keywords!;
+        keywords.ConceptIds.ShouldBeEmpty();
+        keywords.Candidates.Select(c => c.Label).ShouldBe(["Alexandria", "Floods"]);
+        keywords.Candidates.ShouldAllBe(c => c.Culture == "en");
+
+        // What DynamicFields checked keeps the post's chosen keywords, never the model's.
+        fields.Checked.Single().GetProperty("keywords")[0].GetString().ShouldBe("41");
+    }
+
+    [Fact]
+    public async Task No_keyword_labels_means_no_keywords_patch()
+    {
+        var run = Run(new ScriptedChat("""{ "description": "Heavy rain flooded Alexandria's streets on Monday.", "keywordLabels": [] }"""));
+
+        var outcome = await Capability(new Catalog()).RunAsync(run, CancellationToken.None);
+
+        outcome.Patches.Select(p => p.Target).ShouldBe([PatchTargets.Values]);
+    }
+
+    private static SeoCapability Capability(Catalog fields) =>
+        new(new Reader(), fields, Options.Create(new AiOptions()));
+
+    private static CapabilityRun Run(IChatClient chat) => new(
+        new AiJob("j1", "acme", "u1", "seo", new RouteDecision("ollama", null, "http://ollama:11434", "qwen3:8b", false, null, null), TestClock.Start),
+        JsonSerializer.SerializeToElement(new SeoRequest(7, "en"), JsonSerializerOptions.Web),
+        new CallerCredentials("Bearer t", "acme"), chat, new Output(), new UsageTally());
+
+    private sealed class Reader : IPostReader
+    {
+        public Task<PostForAi?> GetAsync(int postId, CallerCredentials caller, CancellationToken ct) => Task.FromResult<PostForAi?>(Post);
+    }
+
+    private sealed class Catalog : IFieldCatalog
+    {
+        public List<JsonElement> Checked { get; } = [];
+
+        public Task<JsonElement?> ContentSchemaAsync(string fieldKey, int version, CallerCredentials caller, CancellationToken ct) =>
+            Task.FromResult<JsonElement?>(GroupSchemaTests.StarterPost);
+
+        public Task<IReadOnlyList<FieldIssue>> ValidateAsync(string fieldKey, int version, JsonElement content, JsonElement style,
+            CallerCredentials caller, CancellationToken ct)
+        {
+            Checked.Add(content.Clone());
+            return Task.FromResult<IReadOnlyList<FieldIssue>>([]);
+        }
+    }
+
+    private sealed class Output : IJobOutput
+    {
+        public void Append(string text) { }
+    }
+
+    private sealed class ScriptedChat(string answer) : IChatClient
+    {
+        public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, answer)));
+
+        public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null,
+            [EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            await Task.Yield();
+            yield return new ChatResponseUpdate(ChatRole.Assistant, answer);
+        }
+
+        public object? GetService(Type serviceType, object? serviceKey = null) => null;
+
+        public void Dispose() { }
     }
 }

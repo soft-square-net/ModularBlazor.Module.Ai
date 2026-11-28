@@ -20,9 +20,12 @@ public sealed record SeoRequest(int PostId, string Culture);
 /// as structured output (the provider constrains the answer to the schema);</item>
 /// <item>puts the proposal into the post's root values and lets DynamicFields check them (Tier 0); when the check finds
 /// issues in the seo values, asks once more with the issues;</item>
-/// <item>returns a <c>values</c> patch with the proposal and the current values (for the diff), and any issues left.</item>
+/// <item>returns a <c>values</c> patch with the proposal and the current values (for the diff), a <c>keywords</c> patch
+/// of candidate names when the group has Keyword values, and any issues left.</item>
 /// </list>
-/// Nothing is written: the editor applies the patch in DynamicFields' editor, which saves a new revision through Content.
+/// Values that are chosen, not written (keywords, files, categories, lookups), are never in the model's answer: the editor
+/// chooses them with their lookup in DynamicFields' editor. Nothing is written: the editor applies the patch in that
+/// editor, and the panel saves it through Content.
 /// </summary>
 public sealed class SeoCapability(IPostReader posts, IFieldCatalog fields, IOptions<AiOptions> options) : IAiCapability
 {
@@ -46,6 +49,7 @@ public sealed class SeoCapability(IPostReader posts, IFieldCatalog fields, IOpti
             return new CapabilityOutcome([], [new AiIssue("no-seo-group", $"Posts of kind '{post.FieldKey}' have no search and sharing (seo) values.")]);
 
         var current = GroupSchema.Pick(post.RootContent, group.Keys);
+        IReadOnlyList<string> answerKeys = group.KeywordKeys.Count > 0 ? [.. group.Keys, GroupSchema.KeywordLabels] : group.Keys;
         var messages = SeoPrompt.Build(post, current, group.Schema, culture, options.Value.MaxContextChars).ToList();
         var chatOptions = new ChatOptions
         {
@@ -55,40 +59,60 @@ public sealed class SeoCapability(IPostReader posts, IFieldCatalog fields, IOpti
             MaxOutputTokens = 1024
         };
 
-        JsonObject? proposal = null;
+        JsonObject? answer = null;
         IReadOnlyList<FieldIssue> issues = [];
         for (var attempt = 1; attempt <= MaxAttempts; attempt++)
         {
-            if (attempt > 1) run.Output.Append("\n");
-            var answer = await AskAsync(run, messages, chatOptions, ct);
-            proposal = Parse(answer, group.Keys);
-            if (proposal is null)
+            if (attempt > 1) run.Output.Append(Environment.NewLine);
+            var text = await AskAsync(run, messages, chatOptions, ct);
+            answer = Parse(text, answerKeys);
+            if (answer is null)
             {
                 issues = [new FieldIssue("/content", "The model's answer was not a JSON object.")];
-                messages.Add(new ChatMessage(ChatRole.Assistant, answer));
+                messages.Add(new ChatMessage(ChatRole.Assistant, text));
                 messages.Add(SeoPrompt.Repair(issues));
                 continue;
             }
 
-            var merged = GroupSchema.Merge(post.RootContent, proposal, group.Keys);
+            // Only the written values are checked; keywords, files, categories and lookups are chosen by the editor.
+            if (group.Keys.Count == 0) { issues = []; break; }
+            var merged = GroupSchema.Merge(post.RootContent, answer, group.Keys);
             issues = OnlyAbout(await fields.ValidateAsync(post.FieldKey, post.FieldVersion, merged, post.RootStyle, run.Caller, ct), group.Keys);
             if (issues.Count == 0) break;
-            messages.Add(new ChatMessage(ChatRole.Assistant, answer));
+            messages.Add(new ChatMessage(ChatRole.Assistant, text));
             messages.Add(SeoPrompt.Repair(issues));
         }
 
         var left = issues.Select(i => new AiIssue("invalid", i.Message, i.Path)).ToList();
-        if (proposal is null) return new CapabilityOutcome([], left, Invalid: true);
+        if (answer is null) return new CapabilityOutcome([], left, Invalid: true);
 
-        var patch = new SuggestionPatch(
-            Id: Guid.NewGuid().ToString("N"),
-            Target: PatchTargets.Values,
-            PostId: post.Id,
-            BaseVersion: post.Version,
-            Values: new ValuesPatch(GroupSchema.SeoGroup, NodeId: null, post.FieldKey, post.FieldVersion, culture,
-                JsonSerializer.SerializeToElement(proposal), JsonSerializer.SerializeToElement(current)),
-            Rationale: left.Count == 0 ? null : "Some values still fail DynamicFields' check; edit them before saving.");
-        return new CapabilityOutcome([patch], left, Invalid: left.Count > 0);
+        var patches = new List<SuggestionPatch>();
+        if (group.Keys.Count > 0)
+        {
+            var proposal = new JsonObject();
+            foreach (var key in group.Keys)
+                if (answer.TryGetPropertyValue(key, out var value)) proposal[key] = value?.DeepClone();
+            patches.Add(new SuggestionPatch(
+                Id: Guid.NewGuid().ToString("N"),
+                Target: PatchTargets.Values,
+                PostId: post.Id,
+                BaseVersion: post.Version,
+                Values: new ValuesPatch(GroupSchema.SeoGroup, NodeId: null, post.FieldKey, post.FieldVersion, culture,
+                    JsonSerializer.SerializeToElement(proposal), JsonSerializer.SerializeToElement(current)),
+                Rationale: left.Count == 0 ? null : "Some values still fail DynamicFields' check; edit them before saving."));
+        }
+
+        var labels = GroupSchema.Labels(answer);
+        if (group.KeywordKeys.Count > 0 && labels.Count > 0)
+            patches.Add(new SuggestionPatch(
+                Id: Guid.NewGuid().ToString("N"),
+                Target: PatchTargets.Keywords,
+                PostId: post.Id,
+                BaseVersion: post.Version,
+                Keywords: new KeywordsPatch([], [.. labels.Select(l => new KeywordCandidate(l, culture))]),
+                Rationale: "Names to look for with the Keywords lookup; the editor chooses the concepts."));
+
+        return new CapabilityOutcome(patches, left, Invalid: left.Count > 0);
     }
 
     private static async Task<string> AskAsync(CapabilityRun run, IReadOnlyList<ChatMessage> messages, ChatOptions chatOptions, CancellationToken ct)

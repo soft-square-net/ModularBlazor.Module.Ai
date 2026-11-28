@@ -11,7 +11,8 @@ namespace soft.square.net.WebApi.Modules.Ai.UseCases.Patches;
 /// new revision of the post.</item>
 /// <item><c>layout</c> (<see cref="Layout"/>): theme-token changes in one studio view, applied on the studio's undo stack (A2).</item>
 /// <item><c>placement</c> (<see cref="Placement"/>): a content to attach to a region (A2/S2).</item>
-/// <item><c>keywords</c> (<see cref="Keywords"/>): Keywords concepts, preselected in the concept picker (A3).</item>
+/// <item><c>keywords</c> (<see cref="Keywords"/>): keyword names the model proposed (candidates), for the editor to choose
+/// with the Keywords lookup; matched to concepts once Keywords can (A0-K).</item>
 /// </list>
 /// </summary>
 public sealed record SuggestionPatch(
