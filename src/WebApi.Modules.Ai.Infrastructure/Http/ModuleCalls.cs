@@ -95,7 +95,38 @@ public sealed class ContentPostReader(HttpClient http, IOptions<AiOptions> optio
             document.GetProperty("schemaVersion").GetInt32(),
             document.GetProperty("content").Clone(),
             document.TryGetProperty("style", out var style) ? style.Clone() : JsonSerializer.SerializeToElement(new { }),
-            texts.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct().ToList());
+            texts.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct().ToList())
+        {
+            Translations = Translations(post)
+        };
+    }
+
+    /// <summary>
+    /// The text of each translation (<c>translations[].nodes.{node}.{key}.value</c>: a string or a list of strings), by
+    /// language. A translation without text is left out.
+    /// </summary>
+    public static IReadOnlyDictionary<string, IReadOnlyList<string>> Translations(JsonElement post)
+    {
+        var result = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
+        if (!post.TryGetProperty("translations", out var translations) || translations.ValueKind != JsonValueKind.Array) return result;
+        foreach (var translation in translations.EnumerateArray())
+        {
+            if (translation.ValueKind != JsonValueKind.Object
+                || !translation.TryGetProperty("language", out var l) || l.ValueKind != JsonValueKind.String
+                || l.GetString() is not { Length: > 0 } language
+                || !translation.TryGetProperty("nodes", out var nodes) || nodes.ValueKind != JsonValueKind.Object) continue;
+            var texts = new List<string>();
+            foreach (var node in nodes.EnumerateObject())
+            {
+                if (node.Value.ValueKind != JsonValueKind.Object) continue;
+                foreach (var value in node.Value.EnumerateObject())
+                    if (value.Value.ValueKind == JsonValueKind.Object && value.Value.TryGetProperty("value", out var text))
+                        Collect(text, texts);
+            }
+            var kept = texts.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct().ToList();
+            if (kept.Count > 0) result[language] = kept;
+        }
+        return result;
     }
 
     private static void CollectNode(JsonElement node, List<string> texts)

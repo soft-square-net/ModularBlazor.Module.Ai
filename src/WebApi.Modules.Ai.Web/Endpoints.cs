@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using soft.square.net.WebApi.Contracts.Tenancy;
+using soft.square.net.WebApi.Modules.Ai.UseCases.Concepts;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Jobs;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Providers;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Seo;
@@ -23,6 +24,25 @@ namespace soft.square.net.WebApi.Modules.Ai.Web.Seo
         private static async Task<Results<Accepted<JobStarted>, ProblemHttpResult>> HandleAsync(SeoRequest request, HttpContext context,
             ITenantContext tenant, ISender sender, CancellationToken ct) =>
             (await sender.Send(new StartSeoCommand(request, Caller.From(context, tenant)), ct)).ToAcceptedResult(j => $"jobs/{j.JobId}");
+    }
+}
+
+namespace soft.square.net.WebApi.Modules.Ai.Web.Keywords
+{
+    /// <summary>
+    /// GET /keywords/availability: whether "Suggest with AI" (the <c>ai</c> keyword suggester) can serve the caller now,
+    /// so the editors show its button only then. Any signed-in user; it answers false without <c>ai.use</c>. Asks no model.
+    /// </summary>
+    public sealed class Availability : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder keywords) =>
+            keywords.MapGet("/availability", HandleAsync)
+                .RequireAuthorization()
+                .WithName("Ai_KeywordAvailability")
+                .WithSummary("Whether Suggest with AI can serve the caller (ai.use, the tenant's keywords policy, a model).");
+
+        private static async Task<Results<Ok<KeywordAvailability>, ProblemHttpResult>> HandleAsync(ISender sender, CancellationToken ct) =>
+            (await sender.Send(new GetKeywordAvailabilityQuery(), ct)).ToOkResult();
     }
 }
 

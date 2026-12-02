@@ -13,6 +13,8 @@ namespace soft.square.net.WebApi.Modules.Ai.UseCases.Patches;
 /// <item><c>placement</c> (<see cref="Placement"/>): a content to attach to a region (A2/S2).</item>
 /// <item><c>keywords</c> (<see cref="Keywords"/>): keyword names the model proposed (candidates), for the editor to choose
 /// with the Keywords picker, with the concepts Keywords matched to each (A1-K).</item>
+/// <item><c>concepts</c> (<see cref="Concepts"/>): the concepts a post should carry, for Module.Seo's keyword suggestions
+/// ("Suggest with AI"); an existing concept, or a new name the editor creates with Keywords' create-concept.</item>
 /// </list>
 /// </summary>
 public sealed record SuggestionPatch(
@@ -25,7 +27,8 @@ public sealed record SuggestionPatch(
     PlacementPatch? Placement = null,
     KeywordsPatch? Keywords = null,
     string? Rationale = null,
-    double? Confidence = null);
+    double? Confidence = null,
+    ConceptsPatch? Concepts = null);
 
 /// <summary>The targets of <see cref="SuggestionPatch"/>.</summary>
 public static class PatchTargets
@@ -34,6 +37,7 @@ public static class PatchTargets
     public const string Layout = "layout";
     public const string Placement = "placement";
     public const string Keywords = "keywords";
+    public const string Concepts = "concepts";
 }
 
 /// <summary>
@@ -76,6 +80,22 @@ public sealed record ConceptMatch(int Id, string Name, string? Type, string? Slu
 
 /// <summary>A Keyword value of the group (<see cref="Key"/>), holding a list of concept ids or one (<see cref="Multiple"/>).</summary>
 public sealed record KeywordValue(string Key, bool Multiple);
+
+/// <summary>
+/// The concepts the model proposes for a post (<see cref="Culture"/>: the language the names are in), best first.
+/// <see cref="Matched"/>: false when Keywords could not be asked; every suggestion is then a new name.
+/// </summary>
+public sealed record ConceptsPatch(string Culture, IReadOnlyList<ConceptSuggestion> Suggestions, bool Matched);
+
+/// <summary>
+/// One proposed concept. <see cref="ConceptId"/> is set only when Keywords has a concept of that very name
+/// (<see cref="KeywordCandidate.Exact"/>); otherwise it is a new name, with the model's guess of its schema.org
+/// <see cref="Type"/>, and <see cref="Similar"/> lists the concepts like it (the create-concept dialog shows them too).
+/// <see cref="Score"/>: from 0 to 1. <see cref="Fit"/>: <c>about</c>, <c>mentions</c> or <c>keywords</c>.
+/// <see cref="Reason"/>: the model's words, in the post's language.
+/// </summary>
+public sealed record ConceptSuggestion(string Name, string? ConceptId, string? Type, string Fit, double Score, string? Reason,
+    IReadOnlyList<ConceptMatch>? Similar = null);
 
 /// <summary>A problem found in a suggestion (a validation issue that remained) or with the request (no seo values).</summary>
 public sealed record AiIssue(string Code, string Message, string? Path = null);

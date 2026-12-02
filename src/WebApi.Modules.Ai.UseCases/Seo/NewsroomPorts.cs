@@ -7,8 +7,13 @@ namespace soft.square.net.WebApi.Modules.Ai.UseCases.Seo;
 /// (<see cref="FieldKey"/>, <see cref="FieldVersion"/>), the root values and style, its title and the text of its
 /// contents (for context only), and <see cref="Version"/> (the base of a suggestion's 409 check).
 /// </summary>
+/// <para><see cref="Translations"/>: the text of each translation the post has (language → the translated values, in
+/// document order), for the capabilities that read the post in all its languages.</para>
 public sealed record PostForAi(int Id, int Version, string Title, string FieldKey, int FieldVersion, JsonElement RootContent,
-    JsonElement RootStyle, IReadOnlyList<string> Texts);
+    JsonElement RootStyle, IReadOnlyList<string> Texts)
+{
+    public IReadOnlyDictionary<string, IReadOnlyList<string>> Translations { get; init; } = new Dictionary<string, IReadOnlyList<string>>();
+}
 
 /// <summary>Reads posts from Content, as the caller (their permissions apply).</summary>
 public interface IPostReader
