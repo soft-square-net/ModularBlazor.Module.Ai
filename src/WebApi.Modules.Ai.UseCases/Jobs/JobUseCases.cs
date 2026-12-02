@@ -16,18 +16,27 @@ public sealed class JobStarter(AiRouter router, IAiJobStore jobs, IAiJobQueue qu
 {
     public async Task<Result<JobStarted>> StartAsync(string capability, object request, CallerCredentials caller, CancellationToken ct)
     {
-        if (access.UserId is not { Length: > 0 } userId) return Result<JobStarted>.Unauthorized();
-        if (tenant.TenantId is not { } tenantId) return Result<JobStarted>.Forbidden("The assistant works inside a tenant.");
+        var started = await StartJobAsync(capability, request, caller, ct);
+        if (!started.IsSuccess) return started.FailAs<AiJob, JobStarted>();
+        var job = started.Value;
+        return new JobStarted(job.Id, capability, job.Route.ServedBy, job.Route.Note);
+    }
+
+    /// <summary>The same, giving the job itself (for callers in process that wait for <see cref="AiJob.Finished"/>).</summary>
+    public async Task<Result<AiJob>> StartJobAsync(string capability, object request, CallerCredentials caller, CancellationToken ct)
+    {
+        if (access.UserId is not { Length: > 0 } userId) return Result<AiJob>.Unauthorized();
+        if (tenant.TenantId is not { } tenantId) return Result<AiJob>.Forbidden("The assistant works inside a tenant.");
 
         var route = await router.RouteAsync(capability, ct);
-        if (!route.IsSuccess) return route.FailAs<RouteDecision, JobStarted>();
+        if (!route.IsSuccess) return route.FailAs<RouteDecision, AiJob>();
 
         var job = new AiJob(Guid.NewGuid().ToString("N"), tenantId, userId, capability, route.Value, clock.GetUtcNow());
         var body = JsonSerializer.SerializeToElement(request, JsonSerializerOptions.Web);
         if (!queue.TryEnqueue(new AiJobWork(job, body, caller with { TenantId = tenantId })))
-            return Result<JobStarted>.Unavailable("The assistant is busy; try again in a moment.");
+            return Result<AiJob>.Unavailable("The assistant is busy; try again in a moment.");
         jobs.Add(job);
-        return new JobStarted(job.Id, capability, route.Value.ServedBy, route.Value.Note);
+        return job;
     }
 }
 

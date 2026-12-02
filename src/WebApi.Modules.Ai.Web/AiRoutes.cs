@@ -15,6 +15,9 @@ public sealed class AiRoutes : ICarterModule
         var seo = app.MapGroup("/seo").WithTags("SEO").AddEndpointFilter<AiProblemsFilter>();
         Seo.Optimize.Map(seo);
 
+        var keywords = app.MapGroup("/keywords").WithTags("Keywords").AddEndpointFilter<AiProblemsFilter>();
+        Keywords.Availability.Map(keywords);
+
         var jobs = app.MapGroup("/jobs").WithTags("Jobs").AddEndpointFilter<AiProblemsFilter>();
         Jobs.Get.Map(jobs);
         Jobs.GetResult.Map(jobs);

@@ -40,6 +40,7 @@ The module's id, route prefix and database schema are `ai`.
 | Method and route | Permission | |
 | --- | --- | --- |
 | `POST /seo/optimize` `{ postId, culture }` | `ai.use` | 202 `{ jobId, capability, servedBy, note }`; 503 when no model is available or the queue is full |
+| `GET /keywords/availability` | signed in | `{ available, reason }`: whether "Suggest with AI" can serve the caller (`not-allowed`, `off`, `no-model`); asks no model |
 | `GET /jobs/{id}?after=` | `ai.use` | status and the streamed chunks after `after` (catch-up) |
 | `GET /jobs/{id}/result` | `ai.use` | `{ patches: SuggestionPatch[], issues, servedBy, note }`; 409 while it runs |
 | `POST /jobs/{id}/cancel` | `ai.use` | 204 |
@@ -81,6 +82,34 @@ A job belongs to the user who started it: anyone else (another user, another ten
    group has Keyword values. **Nothing is saved** until the editor applies it and saves (Client, below).
    The language is the post's: the app's default language.
 6. Usage is recorded: tokens, time and outcome, never the text.
+
+### Keyword suggestions ("Suggest with AI")
+
+The module provides a keyword suggester to Module.Seo's keyword suggestions (`IKeywordSuggester`, declared in the
+manifest as `keyword-suggester` / `ai`; `AiKeywordSuggester`). Module.Seo asks it with its own sources when the editor
+presses "Suggest with AI" (`POST /api/seo/suggestions/{postId}/ai`), never on save: it is on request only.
+
+1. The caller needs `ai.use`; without it the suggester refuses the caller. A tenant whose `keywords` policy is **Off**
+   gets nothing, and no model is called. `GET /keywords/availability` answers the same question for the user
+   interfaces, so they show the button only when it can serve.
+2. It starts a `keywords` job like any other: the router picks the model (local-only lock, budget), the job waits at
+   the GPU gate (structured priority), and its usage is recorded. The job's text streams to the user's live topic as
+   usual.
+3. The job reads the post from Content as the caller: its own text and the text of each translation it has, so a
+   post in Arabic with an English translation is read in both. The model names at most `take` (≤ 20) concepts in the
+   language asked (`ar`: Modern Standard Arabic), each with a schema.org type, the value it fits (`about`,
+   `mentions`, `keywords`), a reason and a score, as structured output.
+4. The names are looked up in Keywords as the caller (`POST /api/keywords/concepts/match`). A name Keywords has a
+   concept of that very name for is that concept; any other name is a **new name** (no concept id) with the model's
+   type, which the editor creates with Keywords' create-concept dialog. Concepts the post carries or the editor
+   dismissed are left out.
+5. The answer: `KeywordSuggestion`s with the score scaled to at most 0.8 (the model alone never outranks a strong text
+   match), the value it fits, and the reasons in the reader's language: "Suggested by AI" (اقترحه الذكاء الاصطناعي),
+   then the model's words. The job's result (`GET /jobs/{id}/result`) holds the same as a `concepts` patch.
+
+The host gives a provider `Providers:Timeout` (15 seconds by default). When that runs out first, the job is not
+cancelled: the next ask for the same post, version and language by the same user gets its answer instead of starting
+another model call.
 
 Live messages:
 
@@ -231,9 +260,10 @@ http://localhost:5080/scalar. Data stays in the Docker volumes `ai-playground-da
 
 - **External providers (A4).** OpenAI, Azure OpenAI and OpenAI-compatible can be configured, but calls to them are
   served locally with a note. Escalation, redaction and residency rules come with them.
-- **Compose, analysis and keywords (A2, A3).** Their policies can be set; the capabilities come later.
+- **Compose and analysis (A2).** Their policies can be set; the capabilities come later. Keywords is served as
+  "Suggest with AI" (above).
 - **Keywords applied for you.** Matches are offered, never chosen: the editor ticks them or uses the picker, and
-  saves. New concepts are only created by a person, in the Keywords picker.
+  saves. New concepts are only created by a person, in the Keywords picker or its create-concept dialog.
 - **Suggestions for a translation.** The SEO is written in the post's own language only.
 - **Layout and placement suggestions.** They need a studio contract in the platform (plan C1).
 - **Answer caching and OpenTelemetry on model calls.** Both are left out until they are shown not to keep an unloaded

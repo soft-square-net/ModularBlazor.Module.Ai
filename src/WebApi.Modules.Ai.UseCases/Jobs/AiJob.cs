@@ -30,6 +30,7 @@ public sealed class AiJob
     private readonly Lock _lock = new();
     private readonly List<string> _chunks = [];
     private readonly CancellationTokenSource _cancel = new();
+    private readonly TaskCompletionSource _finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public AiJob(string id, string tenantId, string userId, string capability, RouteDecision route, DateTimeOffset createdAt)
     {
@@ -51,6 +52,12 @@ public sealed class AiJob
     public string Status { get; private set; } = JobStatuses.Queued;
     public string? Error { get; private set; }
     public AiJobResult? Result { get; private set; }
+
+    /// <summary>
+    /// Completes when the job ends, however it ends (done, failed or cancelled); never faults. For callers that wait for
+    /// the answer in process (the keyword suggester) instead of following the live messages.
+    /// </summary>
+    public Task Finished => _finished.Task;
 
     /// <summary>Cancelled by <see cref="Cancel"/> (the user, or the panel closing).</summary>
     public CancellationToken Cancellation => _cancel.Token;
@@ -91,6 +98,8 @@ public sealed class AiJob
             Status = JobStatuses.Done;
             FinishedAt = now;
         }
+
+        _finished.TrySetResult();
     }
 
     public void Fail(string error, DateTimeOffset now)
@@ -102,6 +111,8 @@ public sealed class AiJob
             Status = JobStatuses.Failed;
             FinishedAt = now;
         }
+
+        _finished.TrySetResult();
     }
 
     /// <summary>Stops the job: the model call is cancelled, and the job ends as cancelled. A finished job stays as it is.</summary>
@@ -114,6 +125,7 @@ public sealed class AiJob
             FinishedAt = now;
         }
 
+        _finished.TrySetResult();
         _cancel.Cancel();
         return true;
     }

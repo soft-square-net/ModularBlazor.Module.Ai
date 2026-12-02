@@ -42,6 +42,27 @@
         }
       }
     },
+    "/api/ai/keywords/availability": {
+      "get": {
+        "tags": [
+          "Keywords"
+        ],
+        "summary": "Whether Suggest with AI can serve the caller (ai.use, the tenant's keywords policy, a model).",
+        "operationId": "Ai_KeywordAvailability",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeywordAvailability"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/ai/jobs/{id}": {
       "get": {
         "tags": [
@@ -542,6 +563,113 @@
           }
         }
       },
+      "ConceptMatch": {
+        "required": [
+          "id",
+          "name",
+          "type",
+          "slug",
+          "score"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "slug": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "score": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "ConceptsPatch": {
+        "required": [
+          "culture",
+          "suggestions",
+          "matched"
+        ],
+        "type": "object",
+        "properties": {
+          "culture": {
+            "type": "string"
+          },
+          "suggestions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConceptSuggestion"
+            }
+          },
+          "matched": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ConceptSuggestion": {
+        "required": [
+          "name",
+          "conceptId",
+          "type",
+          "fit",
+          "score",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "conceptId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "type": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fit": {
+            "type": "string"
+          },
+          "score": {
+            "type": "number",
+            "format": "double"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "similar": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ConceptMatch"
+            }
+          }
+        }
+      },
       "JobStarted": {
         "required": [
           "jobId",
@@ -624,38 +752,20 @@
         }
       },
       "JsonElement": { },
-      "ConceptMatch": {
+      "KeywordAvailability": {
         "required": [
-          "id",
-          "name",
-          "type",
-          "slug",
-          "score"
+          "available"
         ],
         "type": "object",
         "properties": {
-          "id": {
-            "type": "integer",
-            "format": "int32"
+          "available": {
+            "type": "boolean"
           },
-          "name": {
-            "type": "string"
-          },
-          "type": {
+          "reason": {
             "type": [
               "null",
               "string"
             ]
-          },
-          "slug": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "score": {
-            "type": "number",
-            "format": "double"
           }
         }
       },
@@ -682,22 +792,8 @@
             }
           },
           "exact": {
-            "type": "boolean"
-          }
-        }
-      },
-      "KeywordValue": {
-        "required": [
-          "key",
-          "multiple"
-        ],
-        "type": "object",
-        "properties": {
-          "key": {
-            "type": "string"
-          },
-          "multiple": {
-            "type": "boolean"
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -731,6 +827,22 @@
             }
           },
           "matched": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "KeywordValue": {
+        "required": [
+          "key",
+          "multiple"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "multiple": {
             "type": "boolean"
           }
         }
@@ -1179,6 +1291,16 @@
               "number"
             ],
             "format": "double"
+          },
+          "concepts": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ConceptsPatch"
+              }
+            ]
           }
         }
       },
@@ -1352,6 +1474,9 @@
   "tags": [
     {
       "name": "SEO"
+    },
+    {
+      "name": "Keywords"
     },
     {
       "name": "Jobs"

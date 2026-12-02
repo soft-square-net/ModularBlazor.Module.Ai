@@ -15,7 +15,10 @@ public static class Capabilities
     /// <summary>A review of the studio's views: readability, missing fields, AMP risks (A2).</summary>
     public const string Analyze = "analyze";
 
-    /// <summary>Keyword concepts for a post (A3).</summary>
+    /// <summary>
+    /// Keyword concepts for a post: "Suggest with AI" in Module.Seo's keyword suggestions (the <c>ai</c> keyword
+    /// suggester). Off: no suggestions and no model call.
+    /// </summary>
     public const string Keywords = "keywords";
 
     public static IReadOnlyList<string> All { get; } = [Seo, Compose, Analyze, Keywords];
