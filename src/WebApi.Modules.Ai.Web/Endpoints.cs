@@ -3,6 +3,7 @@ using soft.square.net.WebApi.Contracts.Tenancy;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Concepts;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Formats;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Jobs;
+using soft.square.net.WebApi.Modules.Ai.UseCases.Media;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Providers;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Seo;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Settings;
@@ -112,6 +113,44 @@ namespace soft.square.net.WebApi.Modules.Ai.Web.Keywords
 
         private static async Task<Results<Ok<KeywordAvailability>, ProblemHttpResult>> HandleAsync(ISender sender, CancellationToken ct) =>
             (await sender.Send(new GetKeywordAvailabilityQuery(), ct)).ToOkResult();
+    }
+}
+
+namespace soft.square.net.WebApi.Modules.Ai.Web.Media
+{
+    /// <summary>
+    /// POST /media/describe: propose a file's texts (description, alt text, caption in Arabic and English: translated
+    /// from the other language or drafted from the file's name, folders and post) and keyword names, for Media's Describe
+    /// dialog. 202 with the job; the <c>media</c> and <c>keywords</c> suggestions are at <c>/jobs/{id}/result</c>. The
+    /// caller must be allowed to describe the file in Media. Nothing is saved until the editor applies it there.
+    /// </summary>
+    public sealed class Describe : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder media) =>
+            media.MapPost("/describe", HandleAsync)
+                .RequirePermission(AiPermissions.Use)
+                .WithName("Ai_DescribeMedia")
+                .WithSummary("Start proposing a file's texts and keywords (202 with the job id).");
+
+        private static async Task<Results<Accepted<JobStarted>, ProblemHttpResult>> HandleAsync(MediaRequest request, HttpContext context,
+            ITenantContext tenant, ISender sender, CancellationToken ct) =>
+            (await sender.Send(new StartMediaCommand(request, Caller.From(context, tenant)), ct)).ToAcceptedResult(j => $"jobs/{j.JobId}");
+    }
+
+    /// <summary>
+    /// GET /media/availability: whether "Suggest with AI" can describe files for the caller now, so Media shows its
+    /// button only then. Any signed-in user; it answers false without <c>ai.use</c>. Asks no model.
+    /// </summary>
+    public sealed class Availability : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder media) =>
+            media.MapGet("/availability", HandleAsync)
+                .RequireAuthorization()
+                .WithName("Ai_MediaAvailability")
+                .WithSummary("Whether Suggest with AI can describe files for the caller (ai.use, the tenant's media policy, a model).");
+
+        private static async Task<Results<Ok<KeywordAvailability>, ProblemHttpResult>> HandleAsync(ISender sender, CancellationToken ct) =>
+            (await sender.Send(new GetMediaAvailabilityQuery(), ct)).ToOkResult();
     }
 }
 

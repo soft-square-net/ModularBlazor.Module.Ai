@@ -199,6 +199,58 @@
         }
       }
     },
+    "/api/ai/media/describe": {
+      "post": {
+        "tags": [
+          "Media"
+        ],
+        "summary": "Start proposing a file's texts and keywords (202 with the job id).",
+        "operationId": "Ai_DescribeMedia",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MediaRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStarted"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/media/availability": {
+      "get": {
+        "tags": [
+          "Media"
+        ],
+        "summary": "Whether Suggest with AI can describe files for the caller (ai.use, the tenant's media policy, a model).",
+        "operationId": "Ai_MediaAvailability",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeywordAvailability"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/ai/jobs/{id}": {
       "get": {
         "tags": [
@@ -1280,6 +1332,75 @@
           }
         }
       },
+      "MediaFieldProposal": {
+        "required": [
+          "field",
+          "language",
+          "value",
+          "basis"
+        ],
+        "type": "object",
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "language": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "basis": {
+            "type": "string"
+          }
+        }
+      },
+      "MediaPatch": {
+        "required": [
+          "fileId",
+          "culture",
+          "fields"
+        ],
+        "type": "object",
+        "properties": {
+          "fileId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "culture": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MediaFieldProposal"
+            }
+          }
+        }
+      },
+      "MediaRequest": {
+        "required": [
+          "fileId",
+          "culture"
+        ],
+        "type": "object",
+        "properties": {
+          "fileId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "culture": {
+            "type": "string"
+          },
+          "postId": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "PlacementPatch": {
         "required": [
           "regionId",
@@ -1704,6 +1825,16 @@
                 "$ref": "#/components/schemas/DisplayPatch"
               }
             ]
+          },
+          "media": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MediaPatch"
+              }
+            ]
           }
         }
       },
@@ -1883,6 +2014,9 @@
     },
     {
       "name": "Formats"
+    },
+    {
+      "name": "Media"
     },
     {
       "name": "Jobs"

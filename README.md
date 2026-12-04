@@ -45,6 +45,8 @@ The module's id, route prefix and database schema are `ai`.
 | `POST /formats/{patchId}/reject` | `ai.use` | 204: the editor dismissed the format |
 | `GET /formats/proposals?since=&postKind=&take=` | `ai.configure` | created formats and their dispositions, in the training shape (no text, no user) |
 | `GET /keywords/availability` | signed in | `{ available, reason }`: whether "Suggest with AI" can serve the caller (`not-allowed`, `off`, `no-model`); asks no model |
+| `POST /media/describe` `{ fileId, culture, postId? }` | `ai.use` | 202 `{ jobId, ... }`: a file's texts and keywords for Module.Media (below) |
+| `GET /media/availability` | signed in | `{ available, reason }`: the same question for the `media` policy |
 | `GET /jobs/{id}?after=` | `ai.use` | status and the streamed chunks after `after` (catch-up) |
 | `GET /jobs/{id}/result` | `ai.use` | `{ patches: SuggestionPatch[], issues, servedBy, note }`; 409 while it runs |
 | `POST /jobs/{id}/cancel` | `ai.use` | 204 |
@@ -154,6 +156,28 @@ The host gives a provider `Providers:Timeout` (15 seconds by default). When that
 cancelled: the next ask for the same post, version and language by the same user gets its answer instead of starting
 another model call.
 
+### File descriptions (Module.Media's "Suggest with AI")
+
+Module.Media's Describe dialog asks for the texts of one file (`POST /media/describe`, a `media` job with its own
+policy; structured priority; Off: no model call). `GET /media/availability` tells the dialog whether to show the button.
+
+1. The job reads the file from Media as the caller (`POST /api/media/files`): its name, type, texts, keywords and
+   version. The caller must be allowed to describe it (Write extended attributes in Storage), or the job fails. The
+   folder names come from Storage (`GET /api/storage/items/{id}`) and, when `postId` is given (the file is being picked
+   for a post), the post's title from Content; both are context only and left out when they cannot be read.
+2. The model answers the description, alt text and caption in Arabic and English, and at most 10 keyword names in the
+   editor's language (`culture`), as structured output. A field with text in the other language only is
+   **translated**; a field empty in both is **drafted** from what the data says plainly, or left empty: the model is
+   told never to guess what a picture shows, and never to write a credit, date or name that is not in the data.
+3. The result (`GET /jobs/{id}/result`) has a `media` patch (`{ fileId, culture, fields: [{ field, language, value,
+   basis }] }`, `basis`: `translation` or `draft`) with proposals for the fields that are **empty now** only (a text
+   the editor wrote is never proposed again), and a `keywords` patch with the names and the concepts Keywords matched
+   to each (as in SEO), without the concepts the file already has. `baseVersion` is the file's Media version.
+4. Nothing is saved: the editor uses each proposal in the dialog, ticks the keywords (or creates a new name with
+   Keywords' create-concept dialog), and saves with Media's `PUT /files/{id}`.
+
+Image captioning (what a picture shows, from its pixels) is not in this version.
+
 Live messages:
 
 | Message | Payload | |
@@ -172,7 +196,7 @@ Live messages:
 | `Ai:Ollama:Endpoint` | (empty) | the operator's Ollama, every tenant's default local model; empty: none |
 | `Ai:Ollama:ChatModel` / `StructuredModel` | `qwen3:8b` / (chat model) | the structured model serves SEO (e.g. `qwen3:14b` on 16 GB+) |
 | `Ai:Ollama:Parallel` | `2` | model calls at a time (the GPU gate) |
-| `Ai:ApiBaseUrl` | (empty) | the gateway, for the calls to Content, DynamicFields and Keywords |
+| `Ai:ApiBaseUrl` | (empty) | the gateway, for the calls to Content, DynamicFields, Keywords, Media and Storage |
 | `Ai:MaxQueuedJobs` | `50` | queued jobs before 503 |
 | `Ai:JobRetentionMinutes` | `10` | how long a finished job (and its result) can be read |
 | `Ai:ChunkIntervalMs` | `120` | how often streamed text is sent |
@@ -307,6 +331,8 @@ http://localhost:5080/scalar. Data stays in the Docker volumes `ai-playground-da
   "Suggest with AI" (above).
 - **Keywords applied for you.** Matches are offered, never chosen: the editor ticks them or uses the picker, and
   saves. New concepts are only created by a person, in the Keywords picker or its create-concept dialog.
+- **Image captioning.** File descriptions are translated or drafted from texts and context; a vision model reading
+  the picture itself comes later.
 - **Suggestions for a translation.** The SEO is written in the post's own language only.
 - **Layout and placement suggestions.** They need a studio contract in the platform (plan C1). Page formats are
   created as DynamicFields display drafts (above); choosing a format per reader comes with the Personalized

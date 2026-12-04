@@ -9,6 +9,7 @@ using soft.square.net.WebApi.Modules.Ai.Infrastructure.Security;
 using soft.square.net.WebApi.Modules.Ai.UseCases;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Formats;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Jobs;
+using soft.square.net.WebApi.Modules.Ai.UseCases.Media;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Seo;
 
 namespace soft.square.net.WebApi.Modules.Ai.Infrastructure;
@@ -23,7 +24,8 @@ public static class InfrastructureServiceExtensions
     /// <item>the module's HTTP handler (<see cref="ModuleHttp"/>, disposed with the container), the model clients
     /// (<see cref="ChatClientFactory"/>) and the API-key protector (over the host's Data Protection);</item>
     /// <item>the GPU gate, the job store and queue (singletons: one per replica), and the job runner (a hosted service);</item>
-    /// <item>the calls to Content, DynamicFields (fields, displays) and (optional) Keywords, as the caller.</item>
+    /// <item>the calls to Content, DynamicFields (fields, displays), Media and Storage (files) and (optional) Keywords, as the
+    /// caller.</item>
     /// </list>
     /// </summary>
     public static IServiceCollection AddInfrastructureServices(this IServiceCollection services)
@@ -54,6 +56,8 @@ public static class InfrastructureServiceExtensions
         services.AddTransient<IDisplayChecker>(sp => new DynamicFieldsDisplayChecker(sp.GetRequiredService<ModuleHttp>().Create(calls),
             sp.GetRequiredService<IOptions<AiOptions>>()));
         services.AddTransient<IPostFeatureReader>(sp => new ContentPostFeatures(sp.GetRequiredService<ModuleHttp>().Create(calls),
+            sp.GetRequiredService<IOptions<AiOptions>>()));
+        services.AddTransient<IMediaReader>(sp => new MediaFilesReader(sp.GetRequiredService<ModuleHttp>().Create(calls),
             sp.GetRequiredService<IOptions<AiOptions>>()));
         return services;
     }

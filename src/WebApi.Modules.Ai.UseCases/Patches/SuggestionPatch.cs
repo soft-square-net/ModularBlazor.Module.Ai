@@ -18,6 +18,10 @@ namespace soft.square.net.WebApi.Modules.Ai.UseCases.Patches;
 /// <item><c>display</c> (<see cref="Display"/>): a new page format of a post kind, a DynamicFields display tree keyed
 /// <c>full-…</c>; Module.Ai's <c>POST /formats/apply</c> saves it as a display draft as the editor (never published).
 /// <see cref="PostId"/> is the post it was made for (0: none) and <see cref="BaseVersion"/> 0 (a new display).</item>
+/// <item><c>media</c> (<see cref="Media"/>): texts of a file in Module.Media, field by field; Media's Describe dialog puts
+/// the ones the editor uses into its form, and the editor saves them with Media's <c>PUT /files/{id}</c>.
+/// <see cref="BaseVersion"/> is the file's Media version (0: not described yet), <see cref="PostId"/> the post the file
+/// was picked for (0: none).</item>
 /// </list>
 /// </summary>
 public sealed record SuggestionPatch(
@@ -32,7 +36,8 @@ public sealed record SuggestionPatch(
     string? Rationale = null,
     double? Confidence = null,
     ConceptsPatch? Concepts = null,
-    DisplayPatch? Display = null);
+    DisplayPatch? Display = null,
+    MediaPatch? Media = null);
 
 /// <summary>The targets of <see cref="SuggestionPatch"/>.</summary>
 public static class PatchTargets
@@ -43,6 +48,25 @@ public static class PatchTargets
     public const string Keywords = "keywords";
     public const string Concepts = "concepts";
     public const string Display = "display";
+    public const string Media = "media";
+}
+
+/// <summary>
+/// Proposed texts of file <see cref="FileId"/>, one per field and language, only for the fields that are empty now: a text
+/// the editor wrote is never proposed again. <see cref="Culture"/>: the editor's language (the keyword names are in it).
+/// </summary>
+public sealed record MediaPatch(Guid FileId, string Culture, IReadOnlyList<MediaFieldProposal> Fields);
+
+/// <summary>
+/// One proposed text: <see cref="Field"/> (<c>description</c>, <c>altText</c> or <c>caption</c>) in
+/// <see cref="Language"/> (<c>ar</c> or <c>en</c>), a field that is empty now. <see cref="Basis"/>: <c>translation</c>
+/// (of the same field in the other language) or <c>draft</c> (written from the file's other texts, name, folders and
+/// post; the editor checks it).
+/// </summary>
+public sealed record MediaFieldProposal(string Field, string Language, string Value, string Basis)
+{
+    public const string Translation = "translation";
+    public const string Draft = "draft";
 }
 
 /// <summary>

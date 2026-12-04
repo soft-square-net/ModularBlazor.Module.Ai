@@ -27,10 +27,17 @@ public static class Capabilities
     /// </summary>
     public const string Format = "format";
 
-    public static IReadOnlyList<string> All { get; } = [Seo, Compose, Analyze, Keywords, Format];
+    /// <summary>
+    /// Proposed texts and keywords of one file in Module.Media ("Suggest with AI" in its Describe dialog): a description,
+    /// alt text and caption in Arabic and English, translated from the other language or drafted from what is known about
+    /// the file, and keyword names matched in Keywords. Nothing is saved until the editor applies it. Off: no model call.
+    /// </summary>
+    public const string Media = "media";
+
+    public static IReadOnlyList<string> All { get; } = [Seo, Compose, Analyze, Keywords, Format, Media];
 
     /// <summary>Capabilities whose answer is JSON against a schema (they use a provider's structured model).</summary>
-    public static bool IsStructured(string capability) => capability is Seo or Analyze or Keywords or Format;
+    public static bool IsStructured(string capability) => capability is Seo or Analyze or Keywords or Format or Media;
 
     public static bool IsKnown(string? key) => key is not null && All.Contains(key, StringComparer.Ordinal);
 }

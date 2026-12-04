@@ -24,6 +24,10 @@ public sealed class AiRoutes : ICarterModule
         Formats.Reject.Map(formats);
         Formats.Proposals.Map(formats);
 
+        var media = app.MapGroup("/media").WithTags("Media").AddEndpointFilter<AiProblemsFilter>();
+        Media.Describe.Map(media);
+        Media.Availability.Map(media);
+
         var jobs = app.MapGroup("/jobs").WithTags("Jobs").AddEndpointFilter<AiProblemsFilter>();
         Jobs.Get.Map(jobs);
         Jobs.GetResult.Map(jobs);
