@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using soft.square.net.WebApi.Contracts.Tenancy;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Concepts;
+using soft.square.net.WebApi.Modules.Ai.UseCases.Formats;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Jobs;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Providers;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Seo;
@@ -24,6 +25,74 @@ namespace soft.square.net.WebApi.Modules.Ai.Web.Seo
         private static async Task<Results<Accepted<JobStarted>, ProblemHttpResult>> HandleAsync(SeoRequest request, HttpContext context,
             ITenantContext tenant, ISender sender, CancellationToken ct) =>
             (await sender.Send(new StartSeoCommand(request, Caller.From(context, tenant)), ct)).ToAcceptedResult(j => $"jobs/{j.JobId}");
+    }
+}
+
+namespace soft.square.net.WebApi.Modules.Ai.Web.Formats
+{
+    /// <summary>
+    /// POST /formats/create: create a new page format of a post kind (a display tree keyed <c>full-…</c>). 202 with the
+    /// job; its text streams as <c>ai.chunk</c> on the caller's live topic, then <c>ai.done</c>; the <c>display</c>
+    /// suggestion is at <c>/jobs/{id}/result</c>. Nothing is saved until the editor applies it.
+    /// </summary>
+    public sealed class Create : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder formats) =>
+            formats.MapPost("/create", HandleAsync)
+                .RequirePermission(AiPermissions.Use)
+                .WithName("Ai_CreateFormat")
+                .WithSummary("Start creating a page format of a post kind (202 with the job id).");
+
+        private static async Task<Results<Accepted<JobStarted>, ProblemHttpResult>> HandleAsync(FormatRequest request, HttpContext context,
+            ITenantContext tenant, ISender sender, CancellationToken ct) =>
+            (await sender.Send(new StartFormatCommand(request, Caller.From(context, tenant)), ct)).ToAcceptedResult(j => $"jobs/{j.JobId}");
+    }
+
+    /// <summary>
+    /// POST /formats/apply: save a created format as a DynamicFields display draft, as the caller (who needs
+    /// <c>dynamicfields.displays</c> there). Checked first; never published; an existing display is never overwritten.
+    /// </summary>
+    public sealed class Apply : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder formats) =>
+            formats.MapPost("/apply", HandleAsync)
+                .RequirePermission(AiPermissions.Use)
+                .WithName("Ai_ApplyFormat")
+                .WithSummary("Save a created format (as proposed, or as the editor changed it) as a display draft in DynamicFields.");
+
+        private static async Task<Results<Ok<FormatApplied>, ProblemHttpResult>> HandleAsync(FormatApplyRequest request, HttpContext context,
+            ITenantContext tenant, ISender sender, CancellationToken ct) =>
+            (await sender.Send(new ApplyFormatCommand(request, Caller.From(context, tenant)), ct)).ToOkResult();
+    }
+
+    /// <summary>POST /formats/{patchId}/reject: dismiss a created format (recorded for training).</summary>
+    public sealed class Reject : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder formats) =>
+            formats.MapPost("/{patchId}/reject", HandleAsync)
+                .RequirePermission(AiPermissions.Use)
+                .WithName("Ai_RejectFormat")
+                .WithSummary("Dismiss a created format.");
+
+        private static async Task<Results<NoContent, ProblemHttpResult>> HandleAsync(string patchId, ISender sender, CancellationToken ct) =>
+            (await sender.Send(new RejectFormatCommand(patchId), ct)).ToNoContentResult();
+    }
+
+    /// <summary>
+    /// GET /formats/proposals?since=&amp;postKind=&amp;take=: the created formats and what editors did with them, in the
+    /// training shape (no post text, no user ids), oldest first.
+    /// </summary>
+    public sealed class Proposals : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder formats) =>
+            formats.MapGet("/proposals", HandleAsync)
+                .RequirePermission(AiPermissions.Configure)
+                .WithName("Ai_ListFormatProposals")
+                .WithSummary("Created formats and their dispositions (accepted, edited, rejected), for training.");
+
+        private static async Task<Results<Ok<IReadOnlyList<FormatProposalRow>>, ProblemHttpResult>> HandleAsync(ISender sender, CancellationToken ct,
+            [FromQuery] DateTimeOffset? since = null, [FromQuery] string? postKind = null, [FromQuery] int take = 100) =>
+            (await sender.Send(new ListFormatProposalsQuery(since, postKind, take), ct)).ToOkResult();
     }
 }
 

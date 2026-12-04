@@ -1,0 +1,32 @@
+{"id": "ar-article-1", "culture": "ar", "kind": "post.article", "words": 1400, "images": 3, "videos": 0, "audio": 0, "galleries": 0, "quotes": 2, "sections": 4}
+{"id": "ar-article-2", "culture": "ar", "kind": "post.article", "words": 450, "images": 1, "videos": 0, "audio": 0, "galleries": 0, "quotes": 0, "sections": 0, "device": "mobile"}
+{"id": "ar-news-1", "culture": "ar", "kind": "post.news", "words": 380, "images": 1, "videos": 0, "audio": 0, "galleries": 0, "quotes": 1, "sections": 0, "device": "mobile", "name": "عاجل للهاتف"}
+{"id": "ar-news-2", "culture": "ar", "kind": "post.news", "words": 900, "images": 6, "videos": 1, "audio": 0, "galleries": 1, "quotes": 2, "sections": 2}
+{"id": "ar-review-1", "culture": "ar", "kind": "post.review", "words": 800, "images": 4, "videos": 0, "audio": 0, "galleries": 0, "quotes": 1, "sections": 3, "device": "desktop"}
+{"id": "ar-review-2", "culture": "ar", "kind": "post.review", "words": 300, "images": 1, "videos": 1, "audio": 0, "galleries": 0, "quotes": 0, "sections": 0, "device": "mobile"}
+{"id": "ar-blog-1", "culture": "ar", "kind": "post.blog", "words": 1100, "images": 2, "videos": 0, "audio": 1, "galleries": 0, "quotes": 3, "sections": 5}
+{"id": "ar-blog-2", "culture": "ar", "kind": "post.blog", "words": 250, "images": 0, "videos": 0, "audio": 0, "galleries": 0, "quotes": 0, "sections": 0, "device": "mobile"}
+{"id": "ar-video-1", "culture": "ar", "kind": "post.video", "words": 120, "images": 0, "videos": 1, "audio": 0, "galleries": 0, "quotes": 0, "sections": 0, "device": "mobile"}
+{"id": "ar-video-2", "culture": "ar", "kind": "post.video", "words": 600, "images": 2, "videos": 2, "audio": 0, "galleries": 0, "quotes": 1, "sections": 1, "device": "desktop"}
+{"id": "ar-reportage-1", "culture": "ar", "kind": "post.reportage", "words": 2600, "images": 8, "videos": 1, "audio": 0, "galleries": 1, "quotes": 5, "sections": 6, "device": "desktop"}
+{"id": "ar-reportage-2", "culture": "ar", "kind": "post.reportage", "words": 1200, "images": 3, "videos": 0, "audio": 1, "galleries": 0, "quotes": 2, "sections": 3, "device": "mobile"}
+{"id": "ar-photo-story-1", "culture": "ar", "kind": "post.photo-story", "words": 200, "images": 14, "videos": 0, "audio": 0, "galleries": 2, "quotes": 0, "sections": 0, "device": "mobile", "name": "الصور أولًا"}
+{"id": "ar-photo-story-2", "culture": "ar", "kind": "post.photo-story", "words": 500, "images": 24, "videos": 1, "audio": 0, "galleries": 3, "quotes": 1, "sections": 2}
+{"id": "ar-other-1", "culture": "ar", "kind": "post.other", "words": 700, "images": 1, "videos": 0, "audio": 2, "galleries": 0, "quotes": 0, "sections": 2}
+{"id": "ar-other-2", "culture": "ar", "kind": "post.other", "words": 150, "images": 0, "videos": 0, "audio": 0, "galleries": 0, "quotes": 0, "sections": 0, "device": "tablet"}
+{"id": "en-article-1", "culture": "en", "kind": "post.article", "words": 1400, "images": 3, "videos": 0, "audio": 0, "galleries": 0, "quotes": 2, "sections": 4}
+{"id": "en-article-2", "culture": "en", "kind": "post.article", "words": 450, "images": 1, "videos": 0, "audio": 0, "galleries": 0, "quotes": 0, "sections": 0, "device": "mobile"}
+{"id": "en-news-1", "culture": "en", "kind": "post.news", "words": 380, "images": 1, "videos": 0, "audio": 0, "galleries": 0, "quotes": 1, "sections": 0, "device": "mobile"}
+{"id": "en-news-2", "culture": "en", "kind": "post.news", "words": 900, "images": 6, "videos": 1, "audio": 0, "galleries": 1, "quotes": 2, "sections": 2}
+{"id": "en-review-1", "culture": "en", "kind": "post.review", "words": 800, "images": 4, "videos": 0, "audio": 0, "galleries": 0, "quotes": 1, "sections": 3, "device": "desktop"}
+{"id": "en-review-2", "culture": "en", "kind": "post.review", "words": 300, "images": 1, "videos": 1, "audio": 0, "galleries": 0, "quotes": 0, "sections": 0, "device": "mobile"}
+{"id": "en-blog-1", "culture": "en", "kind": "post.blog", "words": 1100, "images": 2, "videos": 0, "audio": 1, "galleries": 0, "quotes": 3, "sections": 5}
+{"id": "en-blog-2", "culture": "en", "kind": "post.blog", "words": 250, "images": 0, "videos": 0, "audio": 0, "galleries": 0, "quotes": 0, "sections": 0, "device": "mobile"}
+{"id": "en-video-1", "culture": "en", "kind": "post.video", "words": 120, "images": 0, "videos": 1, "audio": 0, "galleries": 0, "quotes": 0, "sections": 0, "device": "mobile", "name": "Watch first"}
+{"id": "en-video-2", "culture": "en", "kind": "post.video", "words": 600, "images": 2, "videos": 2, "audio": 0, "galleries": 0, "quotes": 1, "sections": 1, "device": "desktop"}
+{"id": "en-reportage-1", "culture": "en", "kind": "post.reportage", "words": 2600, "images": 8, "videos": 1, "audio": 0, "galleries": 1, "quotes": 5, "sections": 6, "device": "desktop", "name": "Deep read"}
+{"id": "en-reportage-2", "culture": "en", "kind": "post.reportage", "words": 1200, "images": 3, "videos": 0, "audio": 1, "galleries": 0, "quotes": 2, "sections": 3, "device": "mobile"}
+{"id": "en-photo-story-1", "culture": "en", "kind": "post.photo-story", "words": 200, "images": 14, "videos": 0, "audio": 0, "galleries": 2, "quotes": 0, "sections": 0, "device": "mobile"}
+{"id": "en-photo-story-2", "culture": "en", "kind": "post.photo-story", "words": 500, "images": 24, "videos": 1, "audio": 0, "galleries": 3, "quotes": 1, "sections": 2}
+{"id": "en-other-1", "culture": "en", "kind": "post.other", "words": 700, "images": 1, "videos": 0, "audio": 2, "galleries": 0, "quotes": 0, "sections": 2}
+{"id": "en-other-2", "culture": "en", "kind": "post.other", "words": 150, "images": 0, "videos": 0, "audio": 0, "galleries": 0, "quotes": 0, "sections": 0, "device": "tablet"}

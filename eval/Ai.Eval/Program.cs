@@ -10,7 +10,8 @@
 // Writes every answer and score to eval/results/{model}-{time}.jsonl and prints the summary per language.
 //
 //   dotnet run -c Release --project eval/Ai.Eval -- --model qwen3:14b [--endpoint http://localhost:11434]
-//       [--culture ar|en] [--limit 10] [--min-schema 0.95]
+//       [--culture ar|en] [--limit 10] [--min-schema 0.95] [--suite seo|formats]
+// --suite formats runs the format eval instead (FormatEval.cs).
 // Exit code 1 when the schema pass rate is below --min-schema (default 0: report only).
 
 using System.Diagnostics;
@@ -28,6 +29,7 @@ using soft.square.net.WebApi.Modules.Ai.UseCases.Seo;
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture; // the report reads the same on every machine
 var args_ = Args.Parse(args);
 var root = Repo.Root();
+if (args_.Suite == "formats") return await FormatEval.RunAsync(args_, root);
 var posts = Directory.GetFiles(Path.Combine(root, "eval", "data"), "*.jsonl")
     .SelectMany(File.ReadAllLines)
     .Where(line => line.Trim().Length > 0)
@@ -213,7 +215,7 @@ internal sealed class NoOutput : IJobOutput
     public void Append(string text) { }
 }
 
-internal sealed record Args(string Endpoint, string Model, string? Culture, int? Limit, double MinSchema)
+internal sealed record Args(string Endpoint, string Model, string? Culture, int? Limit, double MinSchema, string Suite = "seo")
 {
     public static Args Parse(string[] args)
     {
@@ -223,7 +225,8 @@ internal sealed record Args(string Endpoint, string Model, string? Culture, int?
             Value("--model") ?? "qwen3:8b",
             Value("--culture"),
             int.TryParse(Value("--limit"), out var limit) ? limit : null,
-            double.TryParse(Value("--min-schema"), CultureInfo.InvariantCulture, out var min) ? min : 0);
+            double.TryParse(Value("--min-schema"), CultureInfo.InvariantCulture, out var min) ? min : 0,
+            (Value("--suite") ?? "seo").Trim().ToLowerInvariant());
     }
 }
 

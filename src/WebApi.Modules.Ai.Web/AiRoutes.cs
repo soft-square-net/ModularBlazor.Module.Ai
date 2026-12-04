@@ -18,6 +18,12 @@ public sealed class AiRoutes : ICarterModule
         var keywords = app.MapGroup("/keywords").WithTags("Keywords").AddEndpointFilter<AiProblemsFilter>();
         Keywords.Availability.Map(keywords);
 
+        var formats = app.MapGroup("/formats").WithTags("Formats").AddEndpointFilter<AiProblemsFilter>();
+        Formats.Create.Map(formats);
+        Formats.Apply.Map(formats);
+        Formats.Reject.Map(formats);
+        Formats.Proposals.Map(formats);
+
         var jobs = app.MapGroup("/jobs").WithTags("Jobs").AddEndpointFilter<AiProblemsFilter>();
         Jobs.Get.Map(jobs);
         Jobs.GetResult.Map(jobs);

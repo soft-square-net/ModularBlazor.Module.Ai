@@ -85,6 +85,22 @@ public sealed class AiRouterTests
     }
 
     [Fact]
+    public async Task The_format_capability_is_structured_and_kept_local_by_the_lock()
+    {
+        _known.Add(Fakes.OpenAi(7));
+        Tenant(localOnly: true, 1_000_000, new PolicyChange(Capabilities.Format, RoutingMode.External, null, 7));
+
+        var route = await Router().RouteAsync(Capabilities.Format, default);
+
+        route.Value.External.ShouldBeFalse();
+        route.Value.Model.ShouldBe("qwen3:14b");
+        route.Value.Note.ShouldBe("local-only lock");
+
+        Tenant(localOnly: true, null, new PolicyChange(Capabilities.Format, RoutingMode.Off, null, null));
+        (await Router().RouteAsync(Capabilities.Format, default)).Status.ShouldBe(ResultStatus.Forbidden);
+    }
+
+    [Fact]
     public async Task An_external_policy_with_the_lock_off_and_budget_left_goes_external()
     {
         _known.Add(Fakes.OpenAi(7));
