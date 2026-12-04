@@ -1,7 +1,7 @@
 // The format eval of Module.Ai (the Personalized Formatter's "Create", F2). For every case in eval/data/formats/
 // cases.jsonl it runs FormatCapability.CreateAsync (the same prompt, schema, safe fixes, checks and repair round as in
 // production) against an Ollama model, for a starter post kind as DynamicFields publishes it (eval/data/formats/kinds/
-// {kind}.json, the field snapshot of GET /fields/{key}/versions/{n}) with its Standard page display as the example,
+// {kind}.json, the field snapshot of GET /fields/{key}/versions/{n}) with its starter page (StarterExample) as the example,
 // then checks the tree with the module's copy of DynamicFields' display rules (the SEO roles as errors):
 //   valid     the final tree passes (what Apply would send to DynamicFields);
 //   model     the model's tree passed after the safe fixes and at most one repair (body shown), before roles or body were added;
@@ -54,7 +54,7 @@ internal static class FormatEval
             }
             var features = new PostFeatures(kind.Key, null, c.Words, c.Images, c.Videos, c.Audio, c.Galleries, c.Quotes, c.Sections, c.Culture);
             var context = new FormatContext(kind, features, c.Culture, c.Device);
-            var standard = StandardExample(kind);
+            var standard = StarterExample.For(kind);
             var examples = new[] { new FormatExample("full", new Dictionary<string, string> { ["en"] = "Standard", ["ar"] = "قياسي" }, standard, ExampleSources.Published) };
             var job = new AiJob($"eval-{c.Id}", "eval", "eval", "format",
                 new RouteDecision("ollama", null, args.Endpoint, args.Model, false, null, null), DateTimeOffset.UtcNow);
@@ -112,36 +112,6 @@ internal static class FormatEval
 
         Console.WriteLine($"\nTrees and scores: {resultsFile}");
         return Rate(scores, s => s.Valid) < args.MinSchema ? 1 : 0;
-    }
-
-    /// <summary>
-    /// The kind's Standard page as a tenant's <c>full</c> display would have it (the starter library's arrangement): the
-    /// head (section, title, summary, byline and dates), the lead image, the body, the keywords.
-    /// </summary>
-    public static JsonObject StandardExample(KindShape kind)
-    {
-        JsonObject V(string id, string property, string shownAs, JsonObject? tokens = null, string? ifHas = null)
-        {
-            var node = new JsonObject { ["id"] = id, ["kind"] = "value", ["property"] = property, ["as"] = shownAs };
-            if (tokens is not null) node["tokens"] = tokens;
-            if (ifHas is not null) node["if"] = new JsonObject { ["has-value"] = ifHas };
-            return node;
-        }
-
-        var page = new JsonArray();
-        bool Has(string key) => kind.Property(key) is not null;
-        if (Has("section")) page.Add(V("section", "section", kind.Property("section")!.Kind is "Keyword" or "Term" ? "chips" : "text", new JsonObject { ["tone"] = "accent", ["size"] = "sm" }, "section"));
-        if (Has("headline")) page.Add(V("title", "headline", "heading", new JsonObject { ["size"] = "xl" }));
-        if (Has("description")) page.Add(V("summary", "description", "text", new JsonObject { ["size"] = "lg", ["tone"] = "muted" }));
-        var meta = new JsonArray();
-        if (Has("author")) meta.Add(V("byline", "author", DisplayModel.AsFor[kind.Property("author")!.Kind][0]));
-        if (Has("datePublished")) meta.Add(V("published", "datePublished", "date"));
-        if (Has("dateModified")) meta.Add(V("modified", "dateModified", "date", ifHas: "dateModified"));
-        if (meta.Count > 0) page.Add(new JsonObject { ["id"] = "meta", ["kind"] = "row", ["tokens"] = new JsonObject { ["spacing"] = "sm", ["tone"] = "muted", ["size"] = "sm" }, ["children"] = meta });
-        if (Has("image")) page.Add(V("lead", "image", "image", new JsonObject { ["width"] = "wide" }));
-        if (kind.Children.Count > 0) page.Add(new JsonObject { ["id"] = "body", ["kind"] = "children", ["default"] = "default" });
-        if (Has("keywords")) page.Add(V("keywords", "keywords", "tags", ifHas: "keywords"));
-        return new JsonObject { ["default"] = new JsonObject { ["id"] = "page", ["kind"] = "stack", ["tokens"] = new JsonObject { ["spacing"] = "md" }, ["children"] = page } };
     }
 
     private static bool HasChildren(JsonObject node) =>

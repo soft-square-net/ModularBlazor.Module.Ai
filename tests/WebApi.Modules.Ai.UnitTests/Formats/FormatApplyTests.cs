@@ -211,6 +211,43 @@ public sealed class FormatApplyTests
         features.ToJson().ShouldNotContain("الإسكندرية");
     }
 
+    [Theory]
+    [InlineData("post.article")]
+    [InlineData("post.news")]
+    [InlineData("post.review")]
+    [InlineData("post.blog")]
+    [InlineData("post.video")]
+    [InlineData("post.reportage")]
+    [InlineData("post.photo-story")]
+    [InlineData("post.other")]
+    public void The_starter_page_of_every_starter_kind_passes_the_page_rules(string key)
+    {
+        var kind = KindShape.FromSnapshot(JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "kinds", key + ".json"))).RootElement);
+
+        var trees = StarterExample.For(kind);
+
+        DisplayTreeCheck.Check(kind, "full", trees).Where(i => !i.Warning).ShouldBeEmpty();
+        DisplayTreeCheck.ShowsBody(trees["default"]!.AsObject()).ShouldBeTrue();
+        trees["default"]!.ToJsonString().ShouldNotContain("seoTitle");
+    }
+
+    [Fact]
+    public async Task A_tenant_without_page_displays_gets_the_starter_page_as_its_example()
+    {
+        var reads = Substitute.For<IReadRepository<FormatProposal>>();
+        reads.ListAsync(Arg.Any<ISpecification<FormatProposal>>(), Arg.Any<CancellationToken>()).Returns([]);
+        _displays.ListAsync("post.news", Caller, Arg.Any<CancellationToken>())
+            .Returns([new DisplaySummary("card", new Dictionary<string, string>(), 1, false, TestClock.Start, 1)]);
+
+        var examples = await new TenantFormatExamples(_displays, reads).FindAsync(new FormatContext(News, null, "ar", null), 3, Caller, CancellationToken.None);
+
+        var starter = examples.Single();
+        starter.Source.ShouldBe(ExampleSources.Starter);
+        starter.Key.ShouldBe(StarterExample.Key);
+        DisplayModel.IsPageKey(starter.Key).ShouldBeFalse();
+        starter.Title["ar"].ShouldBe("الصفحة المبدئية");
+    }
+
     [Fact]
     public async Task Examples_are_published_pages_standard_first_then_kept_proposals_then_drafts()
     {

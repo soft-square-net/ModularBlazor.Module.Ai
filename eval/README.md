@@ -70,8 +70,9 @@ repair round as the `format` job.
 - `data/formats/cases.jsonl`: 32 cases, each kind in `ar` and `en` with two post profiles (short and text-heavy, or
   long and media-heavy: words, images, videos, audio, galleries, quotes, sections), some with a device or a name.
 
-Every case is shown the kind's Standard page (`full`, the starter arrangement) as its one example, as a tenant that
-has only the starter displays would be.
+Every case is shown the kind's starter page (`StarterExample`, the arrangement of DynamicFields' starter `full`
+display) as its one example, as a tenant that has only the starter displays would be. A tenant with no page display
+at all gets the same page as its example in production.
 
 ### Running it
 

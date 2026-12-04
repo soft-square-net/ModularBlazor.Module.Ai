@@ -101,7 +101,9 @@ A **format** is a page display of a post kind's root field in DynamicFields: `fu
    - the post's **features** when `postId` is given (`GET /api/content/posts/{id}`): counts only (words, images,
      videos, audio, galleries, quotes, sections) and the category id, never its text;
    - the kind's page displays, for the few-shot examples (`IFormatExamples`, best first): published ones (`full`
-     first), then formats editors kept, then drafts. F4 replaces this seam with what readers prefer.
+     first), then formats editors kept, then drafts. A tenant with none of these gets the kind's **starter page** (the
+     arrangement of DynamicFields' starter `full` display, built from the kind's values and SEO roles). F4 replaces
+     this seam with what readers prefer.
 3. The model answers with JSON constrained by a schema derived from the kind and DynamicFields' display model (node
    kinds, the kind's values, the `as` choices per value kind, style tokens, the allowed children). The module makes the
    safe fixes (unknown kinds and tokens, an `as` that does not fit, duplicate ids, empty nodes) and checks the tree with
