@@ -281,7 +281,7 @@
   private static readonly (int Mode, string Name)[] Modes =
     [(Local, "Local"), (LocalThenExternal, "Local, then external"), (External, "External"), (Off, "Off")];
 
-  private static readonly string[] CapabilityKeys = ["seo", "compose", "analyze", "keywords", "format"];
+  private static readonly string[] CapabilityKeys = ["seo", "compose", "analyze", "keywords", "format", "media"];
 
   private static readonly (string Kind, string Name)[] Kinds =
     [("ollama", "Ollama (local)"), ("openai", "OpenAI"), ("azure-openai", "Azure OpenAI"), ("openai-compatible", "OpenAI-compatible")];
@@ -427,6 +427,7 @@
     "analyze" => L["Analysis"],
     "keywords" => L["Keywords"],
     "format" => L["Page formats"],
+    "media" => L["Media descriptions"],
     _ => key
   };
 
