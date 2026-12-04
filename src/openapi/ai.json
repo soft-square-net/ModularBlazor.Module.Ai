@@ -63,6 +63,142 @@
         }
       }
     },
+    "/api/ai/formats/create": {
+      "post": {
+        "tags": [
+          "Formats"
+        ],
+        "summary": "Start creating a page format of a post kind (202 with the job id).",
+        "operationId": "Ai_CreateFormat",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FormatRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStarted"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/formats/apply": {
+      "post": {
+        "tags": [
+          "Formats"
+        ],
+        "summary": "Save a created format (as proposed, or as the editor changed it) as a display draft in DynamicFields.",
+        "operationId": "Ai_ApplyFormat",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FormatApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FormatApplied"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/formats/{patchId}/reject": {
+      "post": {
+        "tags": [
+          "Formats"
+        ],
+        "summary": "Dismiss a created format.",
+        "operationId": "Ai_RejectFormat",
+        "parameters": [
+          {
+            "name": "patchId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/ai/formats/proposals": {
+      "get": {
+        "tags": [
+          "Formats"
+        ],
+        "summary": "Created formats and their dispositions (accepted, edited, rejected), for training.",
+        "operationId": "Ai_ListFormatProposals",
+        "parameters": [
+          {
+            "name": "since",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "postKind",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "take",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FormatProposalRow"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/ai/jobs/{id}": {
       "get": {
         "tags": [
@@ -667,6 +803,263 @@
             "items": {
               "$ref": "#/components/schemas/ConceptMatch"
             }
+          }
+        }
+      },
+      "DisplayPatch": {
+        "required": [
+          "fieldKey",
+          "fieldVersion",
+          "key",
+          "title",
+          "trees",
+          "culture",
+          "reasons",
+          "valid",
+          "examples",
+          "fixes"
+        ],
+        "type": "object",
+        "properties": {
+          "fieldKey": {
+            "type": "string"
+          },
+          "fieldVersion": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "key": {
+            "type": "string"
+          },
+          "title": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "trees": {
+            "$ref": "#/components/schemas/JsonElement"
+          },
+          "culture": {
+            "type": "string"
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "valid": {
+            "type": "boolean"
+          },
+          "examples": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "fixes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "device": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "FormatApplied": {
+        "required": [
+          "fieldKey",
+          "key",
+          "version",
+          "disposition",
+          "changedNodes"
+        ],
+        "type": "object",
+        "properties": {
+          "fieldKey": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "disposition": {
+            "type": "string"
+          },
+          "changedNodes": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "FormatApplyRequest": {
+        "required": [
+          "patchId"
+        ],
+        "type": "object",
+        "properties": {
+          "patchId": {
+            "type": "string"
+          },
+          "trees": { },
+          "title": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "FormatProposalRow": {
+        "required": [
+          "patchId",
+          "postKind",
+          "fieldVersion",
+          "displayKey",
+          "culture",
+          "device",
+          "features",
+          "examples",
+          "servedBy",
+          "valid",
+          "repairs",
+          "proposedNodes",
+          "changedNodes",
+          "disposition",
+          "proposedTrees",
+          "savedTrees",
+          "createdAt",
+          "decidedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "patchId": {
+            "type": "string"
+          },
+          "postKind": {
+            "type": "string"
+          },
+          "fieldVersion": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "displayKey": {
+            "type": "string"
+          },
+          "culture": {
+            "type": "string"
+          },
+          "device": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "features": {
+            "$ref": "#/components/schemas/JsonElement"
+          },
+          "examples": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "servedBy": {
+            "type": "string"
+          },
+          "valid": {
+            "type": "boolean"
+          },
+          "repairs": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "proposedNodes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "changedNodes": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "disposition": {
+            "type": "string"
+          },
+          "proposedTrees": {
+            "$ref": "#/components/schemas/JsonElement"
+          },
+          "savedTrees": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/JsonElement"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decidedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "FormatRequest": {
+        "required": [
+          "postKind",
+          "name",
+          "postId",
+          "culture",
+          "device"
+        ],
+        "type": "object",
+        "properties": {
+          "postKind": {
+            "type": "string"
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "postId": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "culture": {
+            "type": "string"
+          },
+          "device": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -1301,6 +1694,16 @@
                 "$ref": "#/components/schemas/ConceptsPatch"
               }
             ]
+          },
+          "display": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DisplayPatch"
+              }
+            ]
           }
         }
       },
@@ -1477,6 +1880,9 @@
     },
     {
       "name": "Keywords"
+    },
+    {
+      "name": "Formats"
     },
     {
       "name": "Jobs"

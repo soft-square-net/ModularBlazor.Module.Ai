@@ -1,8 +1,12 @@
-# SEO eval
+# Evals
+
+Two suites, chosen with `--suite`: `seo` (the default) and `formats`.
+
+## SEO
 
 Picks the default local model for SEO suggestions, and catches regressions in the prompt and the schema handling.
 
-## The data
+### The data
 
 `data/seo-ar.jsonl` and `data/seo-en.jsonl` hold 32 short news posts each, in Modern Standard Arabic and in English.
 Every post comes with the values an editor would write for the starter post kind's `seo` group: a `description` and
@@ -10,7 +14,7 @@ the names of its `keywords`. The posts are invented local news (transport, healt
 so they name no real people. Add posts in the same shape. The references follow the newsroom's rules: a description of
 70 to 160 characters (the field allows 300), and 3 to 5 keywords.
 
-## Running it
+### Running it
 
 The tool runs the module's own `SeoCapability`: the same prompt, JSON schema, answer parsing and repair retry as in
 production. Content is replaced by the posts above, and DynamicFields by the starter post kind, whose `seo` group has
@@ -41,7 +45,7 @@ language:
 | p50 s, p95 s | seconds per post, including the repair |
 | tokens | input and output tokens, as Ollama reports them |
 
-## What decides the default
+### What decides the default
 
 Plan A1 sets the target: a valid proposal in under about 10 s on the 16 GB profile, in both languages. A model qualifies
 for the default if it reaches:
@@ -51,3 +55,45 @@ for the default if it reaches:
 
 Keyword F1 compares models with each other; it is not a pass mark. If no local model qualifies for Arabic, set the
 tenant's SEO policy to "local, then external" and use an external provider (A4).
+
+## Page formats (`--suite formats`)
+
+Checks that a local model creates **valid** page formats (the Personalized Formatter's "Create") for every starter post
+kind, in Arabic and in English. It runs `FormatCapability.CreateAsync`: the same prompt, schema, safe fixes, checks and
+repair round as the `format` job.
+
+### The data
+
+- `data/formats/kinds/{kind}.json`: the eight starter post kinds as DynamicFields publishes them (the `field` of
+  `GET /api/dynamicfields/fields/{key}/versions/{n}`), from DynamicFields' starter library. Refresh them when the
+  starter library changes.
+- `data/formats/cases.jsonl`: 32 cases, each kind in `ar` and `en` with two post profiles (short and text-heavy, or
+  long and media-heavy: words, images, videos, audio, galleries, quotes, sections), some with a device or a name.
+
+Every case is shown the kind's starter page (`StarterExample`, the arrangement of DynamicFields' starter `full`
+display) as its one example, as a tenant that has only the starter displays would be. A tenant with no page display
+at all gets the same page as its example in production.
+
+### Running it
+
+```powershell
+dotnet run -c Release --project eval/Ai.Eval -- --suite formats --model qwen3:4b
+```
+
+The options are the SEO suite's (`--endpoint`, `--model`, `--culture`, `--limit`, `--min-schema`: the least valid
+rate). Each tree and its scores go to `eval/results/formats-{model}-{time}.jsonl` (not committed).
+
+| Column | Meaning |
+|---|---|
+| valid | the final tree passes the module's copy of DynamicFields' display rules, the SEO roles as errors: what Apply would send |
+| model | the model's tree passed after the safe fixes and at most one repair (and showed the body), before missing roles or the body were added |
+| first | it passed on the first answer |
+| body | the final tree shows the post's body (a children node; added at the end as a last resort) |
+| new | it differs from the example it was shown |
+| nodes | average nodes per tree |
+| p50 s, p95 s | seconds per case, including the repair |
+| tokens | input and output tokens |
+
+`valid` must be 100%: an invalid tree is never saved, so a miss is a format the editor does not get. `model` shows how
+much the model itself gets right; `new` that it does not just copy the example.
+

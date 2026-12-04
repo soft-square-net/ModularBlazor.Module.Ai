@@ -1,0 +1,205 @@
+{
+  "key": "post.review",
+  "version": 1,
+  "title": "Review",
+  "schemaType": "Review",
+  "canBeRoot": true,
+  "properties": [
+    {
+      "key": "headline",
+      "label": "Headline",
+      "kind": "Text",
+      "schemaProperty": "headline",
+      "multiple": false
+    },
+    {
+      "key": "description",
+      "label": "Summary",
+      "kind": "Text",
+      "schemaProperty": "description",
+      "multiple": false,
+      "group": "seo"
+    },
+    {
+      "key": "image",
+      "label": "Main image",
+      "kind": "Asset",
+      "schemaProperty": "image",
+      "multiple": false
+    },
+    {
+      "key": "imageAlt",
+      "label": "Main image alternative text",
+      "kind": "Text",
+      "multiple": false
+    },
+    {
+      "key": "author",
+      "label": "Author",
+      "kind": "Text",
+      "schemaProperty": "author",
+      "multiple": true
+    },
+    {
+      "key": "staffAuthors",
+      "label": "Staff authors",
+      "kind": "User",
+      "multiple": true
+    },
+    {
+      "key": "datePublished",
+      "label": "Date published",
+      "kind": "DateTime",
+      "schemaProperty": "datePublished",
+      "multiple": false
+    },
+    {
+      "key": "dateModified",
+      "label": "Date modified",
+      "kind": "DateTime",
+      "schemaProperty": "dateModified",
+      "multiple": false
+    },
+    {
+      "key": "section",
+      "label": "Section",
+      "kind": "Term",
+      "schemaProperty": "articleSection",
+      "multiple": false
+    },
+    {
+      "key": "keywords",
+      "label": "Keywords",
+      "kind": "Keyword",
+      "schemaProperty": "keywords",
+      "multiple": true,
+      "group": "seo"
+    },
+    {
+      "key": "about",
+      "label": "About",
+      "kind": "Keyword",
+      "schemaProperty": "about",
+      "multiple": true
+    },
+    {
+      "key": "itemReviewed",
+      "label": "Item reviewed",
+      "kind": "Text",
+      "schemaProperty": "itemReviewed",
+      "multiple": false
+    },
+    {
+      "key": "reviewRating",
+      "label": "Rating",
+      "kind": "Decimal",
+      "schemaProperty": "reviewRating",
+      "multiple": false
+    },
+    {
+      "key": "seoTitle",
+      "label": "SEO title",
+      "kind": "Text",
+      "multiple": false,
+      "group": "seo"
+    },
+    {
+      "key": "ogTitle",
+      "label": "Open Graph title",
+      "kind": "Text",
+      "multiple": false,
+      "group": "seo"
+    },
+    {
+      "key": "ogDescription",
+      "label": "Open Graph description",
+      "kind": "Text",
+      "multiple": false,
+      "group": "seo"
+    },
+    {
+      "key": "ogImage",
+      "label": "Open Graph image",
+      "kind": "Asset",
+      "multiple": false,
+      "group": "seo"
+    },
+    {
+      "key": "xTitle",
+      "label": "X title",
+      "kind": "Text",
+      "multiple": false,
+      "group": "seo"
+    },
+    {
+      "key": "xDescription",
+      "label": "X description",
+      "kind": "Text",
+      "multiple": false,
+      "group": "seo"
+    },
+    {
+      "key": "xImage",
+      "label": "X image",
+      "kind": "Asset",
+      "multiple": false,
+      "group": "seo"
+    },
+    {
+      "key": "noindex",
+      "label": "Hide from search engines",
+      "kind": "Boolean",
+      "multiple": false,
+      "group": "seo"
+    },
+    {
+      "key": "canonical",
+      "label": "Canonical address",
+      "kind": "Url",
+      "multiple": false,
+      "group": "seo"
+    },
+    {
+      "key": "keywordLinks",
+      "label": "Keyword links",
+      "kind": "Boolean",
+      "multiple": false,
+      "group": "seo"
+    },
+    {
+      "key": "keywordLinkExceptions",
+      "label": "Keywords not to link",
+      "kind": "Text",
+      "multiple": true,
+      "group": "seo"
+    },
+    {
+      "key": "cornerstone",
+      "label": "Cornerstone",
+      "kind": "Boolean",
+      "multiple": false,
+      "group": "seo"
+    },
+    {
+      "key": "relatedPinned",
+      "label": "Related posts pinned",
+      "kind": "Text",
+      "multiple": true,
+      "group": "seo"
+    },
+    {
+      "key": "relatedHidden",
+      "label": "Related posts hidden",
+      "kind": "Text",
+      "multiple": true,
+      "group": "seo"
+    }
+  ],
+  "children": [
+    {
+      "fieldKey": "block.body",
+      "version": 1,
+      "schemaProperty": "text"
+    }
+  ]
+}

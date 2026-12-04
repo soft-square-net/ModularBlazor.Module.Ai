@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using soft.square.net.WebApi.Modules.Ai.Core.FormatAggregate;
 using soft.square.net.WebApi.Modules.Ai.Core.ProviderAggregate;
 using soft.square.net.WebApi.Modules.Ai.Core.SettingsAggregate;
 using soft.square.net.WebApi.Modules.Ai.Core.UsageAggregate;
@@ -64,5 +65,30 @@ public sealed class AiUsageRecordConfiguration : IEntityTypeConfiguration<AiUsag
         u.Property(x => x.Outcome).HasMaxLength(AiUsageRecord.OutcomeMaxLength);
         u.Ignore(x => x.TotalTokens);
         u.HasIndex(x => new { x.TenantId, x.At });
+    }
+}
+
+public sealed class FormatProposalConfiguration : IEntityTypeConfiguration<FormatProposal>
+{
+    public void Configure(EntityTypeBuilder<FormatProposal> f)
+    {
+        f.ToTable("format_proposals");
+        f.Property(x => x.PatchId).HasMaxLength(FormatProposal.PatchIdLength);
+        f.Property(x => x.JobId).HasMaxLength(FormatProposal.PatchIdLength);
+        f.Property(x => x.UserId).HasMaxLength(FormatProposal.UserIdLength);
+        f.Property(x => x.PostKind).HasMaxLength(FormatProposal.KindLength);
+        f.Property(x => x.DisplayKey).HasMaxLength(FormatProposal.KeyLength);
+        f.Property(x => x.Title).HasMaxLength(FormatProposal.TitleLength);
+        f.Property(x => x.Culture).HasMaxLength(FormatProposal.CultureLength);
+        f.Property(x => x.Device).HasMaxLength(FormatProposal.DeviceLength);
+        f.Property(x => x.Features).HasMaxLength(FormatProposal.FeaturesLength);
+        f.Property(x => x.Examples).HasMaxLength(FormatProposal.ExamplesLength);
+        f.Property(x => x.ServedBy).HasMaxLength(FormatProposal.ServedByLength);
+        f.Property(x => x.Disposition).HasMaxLength(FormatProposal.DispositionLength);
+        // The trees are unbounded text (up to MaxTreeLength): nvarchar(max), text, longtext or NCLOB.
+        f.Property(x => x.ProposedTrees);
+        f.Property(x => x.SavedTrees);
+        f.HasIndex(x => new { x.TenantId, x.PatchId }).IsUnique();
+        f.HasIndex(x => new { x.TenantId, x.PostKind, x.CreatedAt });
     }
 }

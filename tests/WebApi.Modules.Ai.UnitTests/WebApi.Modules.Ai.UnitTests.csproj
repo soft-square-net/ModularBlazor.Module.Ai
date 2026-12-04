@@ -10,4 +10,9 @@
     <ProjectReference Include="..\..\src\WebApi.Modules.Ai.Client\WebApi.Modules.Ai.Client.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The starter post kinds as DynamicFields publishes them (the eval's data), for the format tests. -->
+    <None Include="..\..\eval\data\formats\kinds\*.json" LinkBase="kinds" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

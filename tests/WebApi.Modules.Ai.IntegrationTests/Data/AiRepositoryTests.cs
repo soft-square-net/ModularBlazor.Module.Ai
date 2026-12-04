@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using soft.square.net.WebApi.Data;
 using soft.square.net.WebApi.Modules.Ai.Core;
+using soft.square.net.WebApi.Modules.Ai.Core.FormatAggregate;
 using soft.square.net.WebApi.Modules.Ai.Core.ProviderAggregate;
 using soft.square.net.WebApi.Modules.Ai.Core.ProviderAggregate.Specifications;
 using soft.square.net.WebApi.Modules.Ai.Core.SettingsAggregate;
@@ -115,5 +116,42 @@ public sealed class AiRepositoryTests : IDisposable
             new UsageInMonthSpec(month, externalOnly: false).Evaluate(rows).Sum(u => u.TotalTokens).ShouldBe(650);
             new UsageInMonthSpec(month, externalOnly: true).Evaluate(rows).Sum(u => u.TotalTokens).ShouldBe(500);
         }
+    }
+
+    [Fact]
+    public async Task A_format_proposal_round_trips_in_its_tenant_and_the_export_and_examples_find_it()
+    {
+        await using (var context = _db.For("acme"))
+        {
+            var repository = new EfRepository<FormatProposal>(context);
+            var applied = FormatProposal.Create("p1", "j1", "u1", "post.news", 3, "full-visual", """{"ar":"مرئي"}""", "ar", "mobile", 7,
+                """{"words":1200}""", ["full"], "ollama qwen3:4b", true, 1, """{"default":{"id":"page","kind":"stack"}}""", 1, Now);
+            await repository.AddAsync(applied);
+            await repository.AddAsync(FormatProposal.Create("p2", "j2", "u1", "post.news", 3, "full-other", "{}", "ar", null, null, "{}", [], "s", false, 0, "{}", 0, Now.AddHours(1)));
+            await repository.AddAsync(FormatProposal.Create("p3", "j3", "u1", "post.review", 3, "full-old", "{}", "en", null, null, "{}", [], "s", true, 0, "{}", 0, Now.AddDays(-40)));
+            applied.Apply("""{"default":{"id":"page","kind":"stack"}}""", 0, Now.AddHours(2));
+            await repository.UpdateAsync(applied);
+        }
+
+        await using (var context = _db.For("acme"))
+        {
+            var repository = new EfRepository<FormatProposal>(context);
+            var loaded = await repository.FirstOrDefaultAsync(new FormatProposalByPatchSpec("p1"));
+            loaded!.TenantId.ShouldBe("acme");
+            loaded.Disposition.ShouldBe(FormatDispositions.Accepted);
+            loaded.Device.ShouldBe("mobile");
+            loaded.Title.ShouldContain("مرئي");
+            loaded.DecidedAt.ShouldBe(Now.AddHours(2));
+
+            // As for usage: SQLite cannot compare or order DateTimeOffset values in SQL, so the specifications run in memory.
+            var rows = await repository.ListAsync();
+            rows.Count.ShouldBe(3);
+            new FormatProposalsSinceSpec(Now.AddDays(-1), null, 10).Evaluate(rows).Select(p => p.PatchId).ShouldBe(["p1", "p2"]);
+            new FormatProposalsSinceSpec(Now.AddDays(-60), "post.review", 10).Evaluate(rows).Single().PatchId.ShouldBe("p3");
+            new KeptFormatProposalsSpec("post.news", 5).Evaluate(rows).Single().PatchId.ShouldBe("p1");
+        }
+
+        await using (var other = _db.For("globex"))
+            (await new EfRepository<FormatProposal>(other).FirstOrDefaultAsync(new FormatProposalByPatchSpec("p1"))).ShouldBeNull();
     }
 }

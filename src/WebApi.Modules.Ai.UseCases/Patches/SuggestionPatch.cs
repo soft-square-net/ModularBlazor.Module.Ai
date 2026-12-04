@@ -15,6 +15,9 @@ namespace soft.square.net.WebApi.Modules.Ai.UseCases.Patches;
 /// with the Keywords picker, with the concepts Keywords matched to each (A1-K).</item>
 /// <item><c>concepts</c> (<see cref="Concepts"/>): the concepts a post should carry, for Module.Seo's keyword suggestions
 /// ("Suggest with AI"); an existing concept, or a new name the editor creates with Keywords' create-concept.</item>
+/// <item><c>display</c> (<see cref="Display"/>): a new page format of a post kind, a DynamicFields display tree keyed
+/// <c>full-…</c>; Module.Ai's <c>POST /formats/apply</c> saves it as a display draft as the editor (never published).
+/// <see cref="PostId"/> is the post it was made for (0: none) and <see cref="BaseVersion"/> 0 (a new display).</item>
 /// </list>
 /// </summary>
 public sealed record SuggestionPatch(
@@ -28,7 +31,8 @@ public sealed record SuggestionPatch(
     KeywordsPatch? Keywords = null,
     string? Rationale = null,
     double? Confidence = null,
-    ConceptsPatch? Concepts = null);
+    ConceptsPatch? Concepts = null,
+    DisplayPatch? Display = null);
 
 /// <summary>The targets of <see cref="SuggestionPatch"/>.</summary>
 public static class PatchTargets
@@ -38,7 +42,19 @@ public static class PatchTargets
     public const string Placement = "placement";
     public const string Keywords = "keywords";
     public const string Concepts = "concepts";
+    public const string Display = "display";
 }
+
+/// <summary>
+/// A new page format of post kind <see cref="FieldKey"/>: the display <see cref="Key"/> (<c>full-…</c>), its
+/// <see cref="Title"/> in English and Arabic and its <see cref="Trees"/> (DynamicFields' display trees:
+/// <c>{ "default": node }</c>), checked against field version <see cref="FieldVersion"/>. <see cref="Reasons"/> are in
+/// <see cref="Culture"/>, the post's language. <see cref="Valid"/>: the trees passed the checks, SEO roles included; an
+/// invalid proposal cannot be applied. <see cref="Examples"/>: the display keys the model was shown, best first.
+/// <see cref="Fixes"/>: what the safe fixes changed in the model's answer (and roles added as a last resort).
+/// </summary>
+public sealed record DisplayPatch(string FieldKey, int FieldVersion, string Key, IReadOnlyDictionary<string, string> Title, JsonElement Trees,
+    string Culture, IReadOnlyList<string> Reasons, bool Valid, IReadOnlyList<string> Examples, IReadOnlyList<string> Fixes, string? Device = null);
 
 /// <summary>
 /// Proposed values of one value group (<see cref="Group"/>, e.g. <c>seo</c>) of a node (<see cref="NodeId"/>; null: the

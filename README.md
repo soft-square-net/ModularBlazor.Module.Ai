@@ -20,7 +20,7 @@ src/openapi/ai.json                     the module's OpenAPI document, exported 
 src/WebApi.Modules.Ai.Client/           typed API client generated from that document (a hidden client module)
 src/Module.Ai/                          Blazor client module: the AI settings page (/ai) and the studio's Assistant panel
 tests/      UnitTests (Core, UseCases) and IntegrationTests (EF on SQLite, gate, job store, module unload)
-eval/       the SEO eval: 32 Arabic and 32 English posts with reference values, and the tool that scores a model (eval/README.md)
+eval/       the evals: SEO (32 Arabic and 32 English posts with reference values) and page formats (the starter post kinds), and the tool that scores a model (eval/README.md)
 playground/ Aspire AppHost: the platform, Ollama and this module
 ```
 
@@ -40,6 +40,10 @@ The module's id, route prefix and database schema are `ai`.
 | Method and route | Permission | |
 | --- | --- | --- |
 | `POST /seo/optimize` `{ postId, culture }` | `ai.use` | 202 `{ jobId, capability, servedBy, note }`; 503 when no model is available or the queue is full |
+| `POST /formats/create` `{ postKind, name?, postId?, culture, device? }` | `ai.use` | 202 `{ jobId, ... }`: a new page format of a post kind (below) |
+| `POST /formats/apply` `{ patchId, trees?, title? }` | `ai.use` | saves the format as a DynamicFields display **draft**, as the caller (`dynamicfields.displays`); 400 with the issues when it does not pass, 409 when the display exists |
+| `POST /formats/{patchId}/reject` | `ai.use` | 204: the editor dismissed the format |
+| `GET /formats/proposals?since=&postKind=&take=` | `ai.configure` | created formats and their dispositions, in the training shape (no text, no user) |
 | `GET /keywords/availability` | signed in | `{ available, reason }`: whether "Suggest with AI" can serve the caller (`not-allowed`, `off`, `no-model`); asks no model |
 | `GET /jobs/{id}?after=` | `ai.use` | status and the streamed chunks after `after` (catch-up) |
 | `GET /jobs/{id}/result` | `ai.use` | `{ patches: SuggestionPatch[], issues, servedBy, note }`; 409 while it runs |
@@ -82,6 +86,45 @@ A job belongs to the user who started it: anyone else (another user, another ten
    group has Keyword values. **Nothing is saved** until the editor applies it and saves (Client, below).
    The language is the post's: the app's default language.
 6. Usage is recorded: tokens, time and outcome, never the text.
+
+### Page formats ("Create a format", Personalized Formatter F2)
+
+A **format** is a page display of a post kind's root field in DynamicFields: `full` is the Standard format, `full-{name}`
+(e.g. `full-visual`) the others. DynamicFields requires the SEO roles in every tree of a page display: the title
+(`headline`/`name`), the lead image (`image`/`thumbnailUrl`), the byline (`author`) and the date
+(`datePublished`/`dateModified`). `POST /formats/create` starts a `format` job (its own policy; structured priority):
+
+1. The router decides where it runs, as for SEO: the policy (Off refuses), the local-only lock, the budget.
+2. The job reads, as the caller:
+   - the kind's newest published version (`GET /api/dynamicfields/fields/{key}` and `/versions/{n}`): values, kinds,
+     schema.org properties, child rules;
+   - the post's **features** when `postId` is given (`GET /api/content/posts/{id}`): counts only (words, images,
+     videos, audio, galleries, quotes, sections) and the category id, never its text;
+   - the kind's page displays, for the few-shot examples (`IFormatExamples`, best first): published ones (`full`
+     first), then formats editors kept, then drafts. A tenant with none of these gets the kind's **starter page** (the
+     arrangement of DynamicFields' starter `full` display, built from the kind's values and SEO roles). F4 replaces
+     this seam with what readers prefer.
+3. The model answers with JSON constrained by a schema derived from the kind and DynamicFields' display model (node
+   kinds, the kind's values, the `as` choices per value kind, style tokens, the allowed children). The module makes the
+   safe fixes (unknown kinds and tokens, an `as` that does not fit, duplicate ids, empty nodes) and checks the tree with
+   DynamicFields' dry run (below), the SEO roles as errors; the page must also show the post's body. One repair
+   round sends the model the issues; roles still missing after it are added after the title and the body at the end,
+   and the suggestion says so.
+4. The result is a `display` SuggestionPatch: the kind and version, a new key (`full-…`, never one that exists), the
+   title in English and Arabic (the editor's own name, when given, in the request's language), the trees, the
+   reasons in the request's language, the examples shown and the fixes made. **Nothing is saved.**
+5. `POST /formats/apply` saves it as a display **draft** as the editor, who may send the trees and title as they
+   changed them. The trees are checked again first; an invalid tree is never sent. DynamicFields' own check is the
+   final word: its refusal comes back as the issues. An existing display is never overwritten, and the module never
+   publishes: a person with `dynamicfields.displays` reviews and publishes the draft in DynamicFields.
+6. Each created format is kept for training (`format_proposals`): the kind, field version, key, features, examples,
+   what served it, whether it passed, the repairs, the trees proposed and saved, and the disposition: `proposed`,
+   `accepted` (applied as proposed), `edited` (with the number of nodes changed) or `rejected`. No post text.
+
+The checks (the repair round, the suggestion's `valid`, and Apply) ask DynamicFields' dry run as the caller:
+`POST /api/dynamicfields/fields/{key}/displays/{display}/check?publishing=true` (`dynamicfields.read`, saves nothing;
+DynamicFields PR #29). A DynamicFields without that route (404 or 405) is checked with the module's copy of its display
+rules instead (`IDisplayChecker`). Either way `PUT …/draft` stays the final word.
 
 ### Keyword suggestions ("Suggest with AI")
 
@@ -265,7 +308,9 @@ http://localhost:5080/scalar. Data stays in the Docker volumes `ai-playground-da
 - **Keywords applied for you.** Matches are offered, never chosen: the editor ticks them or uses the picker, and
   saves. New concepts are only created by a person, in the Keywords picker or its create-concept dialog.
 - **Suggestions for a translation.** The SEO is written in the post's own language only.
-- **Layout and placement suggestions.** They need a studio contract in the platform (plan C1).
+- **Layout and placement suggestions.** They need a studio contract in the platform (plan C1). Page formats are
+  created as DynamicFields display drafts (above); choosing a format per reader comes with the Personalized
+  Formatter's later phases.
 - **Answer caching and OpenTelemetry on model calls.** Both are left out until they are shown not to keep an unloaded
   module in memory.
 

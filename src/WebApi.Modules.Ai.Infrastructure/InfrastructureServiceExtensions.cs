@@ -7,6 +7,7 @@ using soft.square.net.WebApi.Modules.Ai.Infrastructure.Jobs;
 using soft.square.net.WebApi.Modules.Ai.Infrastructure.Providers;
 using soft.square.net.WebApi.Modules.Ai.Infrastructure.Security;
 using soft.square.net.WebApi.Modules.Ai.UseCases;
+using soft.square.net.WebApi.Modules.Ai.UseCases.Formats;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Jobs;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Seo;
 
@@ -22,7 +23,7 @@ public static class InfrastructureServiceExtensions
     /// <item>the module's HTTP handler (<see cref="ModuleHttp"/>, disposed with the container), the model clients
     /// (<see cref="ChatClientFactory"/>) and the API-key protector (over the host's Data Protection);</item>
     /// <item>the GPU gate, the job store and queue (singletons: one per replica), and the job runner (a hosted service);</item>
-    /// <item>the calls to Content, DynamicFields and (optional) Keywords, as the caller.</item>
+    /// <item>the calls to Content, DynamicFields (fields, displays) and (optional) Keywords, as the caller.</item>
     /// </list>
     /// </summary>
     public static IServiceCollection AddInfrastructureServices(this IServiceCollection services)
@@ -45,6 +46,14 @@ public static class InfrastructureServiceExtensions
         services.AddTransient<IFieldCatalog>(sp => new DynamicFieldsCatalog(sp.GetRequiredService<ModuleHttp>().Create(calls),
             sp.GetRequiredService<IOptions<AiOptions>>()));
         services.AddTransient<IKeywordMatcher>(sp => new KeywordsMatcher(sp.GetRequiredService<ModuleHttp>().Create(calls),
+            sp.GetRequiredService<IOptions<AiOptions>>()));
+        services.AddTransient<IKindReader>(sp => new DynamicFieldsKinds(sp.GetRequiredService<ModuleHttp>().Create(calls),
+            sp.GetRequiredService<IOptions<AiOptions>>()));
+        services.AddTransient<IDisplayCatalog>(sp => new DynamicFieldsDisplays(sp.GetRequiredService<ModuleHttp>().Create(calls),
+            sp.GetRequiredService<IOptions<AiOptions>>()));
+        services.AddTransient<IDisplayChecker>(sp => new DynamicFieldsDisplayChecker(sp.GetRequiredService<ModuleHttp>().Create(calls),
+            sp.GetRequiredService<IOptions<AiOptions>>()));
+        services.AddTransient<IPostFeatureReader>(sp => new ContentPostFeatures(sp.GetRequiredService<ModuleHttp>().Create(calls),
             sp.GetRequiredService<IOptions<AiOptions>>()));
         return services;
     }

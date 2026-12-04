@@ -21,10 +21,16 @@ public static class Capabilities
     /// </summary>
     public const string Keywords = "keywords";
 
-    public static IReadOnlyList<string> All { get; } = [Seo, Compose, Analyze, Keywords];
+    /// <summary>
+    /// A new page format of a post kind (the Personalized Formatter's "Create"): a DynamicFields display tree keyed
+    /// <c>full-…</c>, proposed for the editor, saved as a display draft only when the editor applies it. Off: no model call.
+    /// </summary>
+    public const string Format = "format";
+
+    public static IReadOnlyList<string> All { get; } = [Seo, Compose, Analyze, Keywords, Format];
 
     /// <summary>Capabilities whose answer is JSON against a schema (they use a provider's structured model).</summary>
-    public static bool IsStructured(string capability) => capability is Seo or Analyze or Keywords;
+    public static bool IsStructured(string capability) => capability is Seo or Analyze or Keywords or Format;
 
     public static bool IsKnown(string? key) => key is not null && All.Contains(key, StringComparer.Ordinal);
 }
