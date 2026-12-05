@@ -111,8 +111,80 @@ public sealed class MediaCapabilityTests
         var outcome = await Capability(full, new Matcher(null)).RunAsync(Run(chat, new MediaRequest(FileId, "ar")), CancellationToken.None);
 
         outcome.Patches.ShouldBeEmpty();
-        outcome.Issues.Single().Code.ShouldBe("nothing");
+        outcome.Issues.Single().Code.ShouldBe(MediaCapability.Written);
     }
+
+    [Fact]
+    public async Task A_model_that_proposes_nothing_is_not_reported_as_texts_written()
+    {
+        var empty = Tower with { Texts = [], Keywords = [] };
+        var chat = new ScriptedChat("""
+            { "ar": { "description": "", "altText": "", "caption": "" }, "en": { "description": "", "altText": "", "caption": "" }, "keywords": [] }
+            """);
+
+        var outcome = await Capability(empty, new Matcher(null)).RunAsync(Run(chat, new MediaRequest(FileId, "ar")), CancellationToken.None);
+
+        outcome.Patches.ShouldBeEmpty();
+        outcome.Issues.Single().Code.ShouldBe(MediaCapability.Nothing);
+        chat.Asked.Count.ShouldBe(1); // nothing to translate: no second call
+    }
+
+    [Fact]
+    public async Task English_echoed_into_Arabic_is_dropped_and_translated_in_a_second_call()
+    {
+        // Browser test P22: English saved, Arabic empty; a small model repeated the English and proposed no keywords.
+        var english = Tower with
+        {
+            Texts = [new MediaTextForAi("en", "The Cairo Tower at sunset", "The Cairo Tower", "Cairo at dusk", null)],
+            Keywords = []
+        };
+        var chat = new ScriptedChat(
+            """
+            { "ar": { "description": "The Cairo Tower at sunset", "altText": "", "caption": "Cairo at dusk" },
+              "en": { "description": "The Cairo Tower at sunset", "altText": "The Cairo Tower", "caption": "Cairo at dusk" }, "keywords": [] }
+            """,
+            """{ "translations": [ "برج القاهرة عند الغروب", "برج القاهرة", "القاهرة عند الغسق" ] }""");
+
+        var outcome = await Capability(english, new Matcher(null)).RunAsync(Run(chat, new MediaRequest(FileId, "ar")), CancellationToken.None);
+
+        chat.Asked.Count.ShouldBe(2);
+        var second = chat.Asked[1];
+        second[1].Text.ShouldContain("1. (description, into \"ar\") The Cairo Tower at sunset");
+        second[1].Text.ShouldContain("3. (caption, into \"ar\") Cairo at dusk");
+        var fields = outcome.Patches.Single(p => p.Target == PatchTargets.Media).Media!.Fields;
+        fields.Select(f => (f.Language, f.Field, f.Value, f.Basis)).ShouldBe([
+            ("ar", "description", "برج القاهرة عند الغروب", MediaFieldProposal.Translation),
+            ("ar", "altText", "برج القاهرة", MediaFieldProposal.Translation),
+            ("ar", "caption", "القاهرة عند الغسق", MediaFieldProposal.Translation)
+        ]);
+    }
+
+    [Fact]
+    public async Task The_texts_typed_in_the_form_stand_for_the_saved_ones()
+    {
+        // Saved: Arabic description only. Typed (not saved): English description; Arabic cleared.
+        var chat = new ScriptedChat(
+            """{ "ar": { "description": "", "altText": "", "caption": "" }, "en": { "description": "Typed", "altText": "", "caption": "" }, "keywords": [] }""",
+            """{ "translations": [ "نص مكتوب" ] }""");
+        var typed = new MediaRequest(FileId, "ar", Texts: [new MediaTextForAi("en", "Typed text", null, null, null)]);
+
+        var outcome = await Capability(Tower, new Matcher(null)).RunAsync(Run(chat, typed), CancellationToken.None);
+
+        chat.Asked[0][1].Text.ShouldContain("description: Typed text");
+        chat.Asked[0][1].Text.ShouldNotContain("برج القاهرة عند الغروب");
+        var field = outcome.Patches.Single(p => p.Target == PatchTargets.Media).Media!.Fields.ShouldHaveSingleItem();
+        (field.Language, field.Field, field.Value).ShouldBe(("ar", "description", "نص مكتوب"));
+    }
+
+    [Theory]
+    [InlineData("برج القاهرة", "ar", null, true)]
+    [InlineData("The tower", "ar", null, false)]
+    [InlineData("The tower", "en", null, true)]
+    [InlineData("برج القاهرة", "en", null, false)]
+    [InlineData("The tower", "en", "the tower", false)] // a copy of the source
+    [InlineData("", "en", null, false)]
+    public void A_proposal_must_be_in_its_language_and_not_a_copy(string value, string language, string? source, bool fits) =>
+        MediaCapability.Fits(value, language, source).ShouldBe(fits);
 
     [Fact]
     public async Task An_answer_that_is_not_the_texts_is_asked_once_more_then_reported_invalid()
@@ -207,14 +279,16 @@ public sealed class MediaCapabilityTests
         public void Append(string text) { }
     }
 
-    /// <summary>A model that always gives the same answer, and remembers what it was asked.</summary>
-    private sealed class ScriptedChat(string answer) : IChatClient
+    /// <summary>A model that gives the answers in turn (the last one again after that), and remembers what it was asked.</summary>
+    private sealed class ScriptedChat(params string[] answers) : IChatClient
     {
+        private string Next => answers[Math.Min(Asked.Count - 1, answers.Length - 1)];
+
         public List<List<ChatMessage>> Asked { get; } = [];
         public List<ChatOptions?> Options { get; } = [];
 
         public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
-            Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, answer)));
+            Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, answers[0])));
 
         public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null,
             [EnumeratorCancellation] CancellationToken cancellationToken = default)
@@ -222,7 +296,7 @@ public sealed class MediaCapabilityTests
             Asked.Add([.. messages]);
             Options.Add(options);
             await Task.Yield();
-            yield return new ChatResponseUpdate(ChatRole.Assistant, answer);
+            yield return new ChatResponseUpdate(ChatRole.Assistant, Next);
         }
 
         public object? GetService(Type serviceType, object? serviceKey = null) => null;
