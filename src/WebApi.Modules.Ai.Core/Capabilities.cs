@@ -34,10 +34,17 @@ public static class Capabilities
     /// </summary>
     public const string Media = "media";
 
-    public static IReadOnlyList<string> All { get; } = [Seo, Compose, Analyze, Keywords, Format, Media];
+    /// <summary>
+    /// Better search and sharing templates of a post kind ("Suggest with AI" in DynamicFields' field builder): the
+    /// default title, description, share title and share description, with DynamicFields' tokens only. Nothing is saved
+    /// until the editor uses them in the builder and publishes the field. Off: no model call.
+    /// </summary>
+    public const string SeoDefaults = "seo-defaults";
+
+    public static IReadOnlyList<string> All { get; } = [Seo, Compose, Analyze, Keywords, Format, Media, SeoDefaults];
 
     /// <summary>Capabilities whose answer is JSON against a schema (they use a provider's structured model).</summary>
-    public static bool IsStructured(string capability) => capability is Seo or Analyze or Keywords or Format or Media;
+    public static bool IsStructured(string capability) => capability is Seo or Analyze or Keywords or Format or Media or SeoDefaults;
 
     public static bool IsKnown(string? key) => key is not null && All.Contains(key, StringComparer.Ordinal);
 }

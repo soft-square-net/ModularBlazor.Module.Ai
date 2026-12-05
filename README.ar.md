@@ -24,6 +24,8 @@
 | `POST /formats/apply` `{ patchId, trees?, title? }` | `ai.use` | يحفظ التنسيق **مسودةَ** عرض في DynamicFields باسم المحرر |
 | `POST /formats/{patchId}/reject` | `ai.use` | 204: رفض المحرر التنسيق |
 | `GET /formats/proposals?since=&postKind=&take=` | `ai.configure` | التنسيقات المنشأة وقرارات المحررين، بصيغة التدريب (بلا نص ولا مستخدم) |
+| `POST /seo-defaults/suggest` `{ kind, culture, title?, description?, shareTitle?, shareDescription? }` | `ai.use` | 202: قوالب البحث والمشاركة الافتراضية لنوع منشور، لمنشئ حقول DynamicFields |
+| `GET /seo-defaults/availability` | مستخدم مسجَّل | `{ available, reason }`: هل يمكن عرض زر «اقترح بالذكاء الاصطناعي» الآن |
 | `GET /jobs/{id}`، `GET /jobs/{id}/result`، `POST /jobs/{id}/cancel` | `ai.use` | متابعة المهمة ونتيجتها وإلغاؤها |
 | `GET/PUT /settings`، `GET /usage` | `ai.configure` | القفل والميزانية والسياسات، والاستخدام الشهري |
 
@@ -58,6 +60,20 @@
 `POST /api/dynamicfields/fields/{key}/displays/{display}/check?publishing=true` (يحتاج `dynamicfields.read` ولا يحفظ
 شيئاً). وإن لم يكن هذا المسار موجوداً (404 أو 405) تُستخدم نسخة الوحدة من قواعد العرض (`IDisplayChecker`). ويبقى
 `PUT …/draft` هو الحكم في الحالتين.
+
+## قوالب البحث والمشاركة («اقترح بالذكاء الاصطناعي» في منشئ الحقول)
+
+لنوع المنشور نصوص افتراضية للبحث والمشاركة مكتوبة قوالبَ برموز (`docs/seo-defaults.ar.md` في DynamicFields:
+`{headline} | {site}`). يطلب منشئ الحقول قوالب أفضل (`POST /seo-defaults/suggest`، مهمة `seo-defaults` لها سياستها؛
+إن كانت متوقفة فلا استدعاء للنموذج)، ويخبره `GET /seo-defaults/availability` هل يعرض الزر.
+
+1. تقرأ المهمة أحدث إصدار منشور من النوع في DynamicFields باسم المستخدم؛ ويرسل المنشئ قوالبه كما هي الآن.
+2. يجيب النموذج بالقوالب الأربعة (`title` و`description` و`shareTitle` و`shareDescription`) وأسبابه بلغة المحرر، ولا
+   يستعمل إلا رموز DynamicFields ولا يكتب كلمات بأي لغة، لأن القالب الواحد يخدم الصفحات العربية والإنجليزية. يُفحص كل
+   قالب (لا رمز مجهول، لا كلمات، 300 حرف على الأكثر، والعنوان فيه `{headline}`)، مع جولة تصحيح واحدة، ثم يُترك القالب
+   الذي ما زال خطأً.
+3. في النتيجة رقعة `seoDefaults` بالقوالب التي تختلف عما في المنشئ.
+4. لا يُحفظ شيء: يستعمل المحرر كل اقتراح في المنشئ، ثم يحفظ الحقل وينشره هناك.
 
 ## التقييم
 

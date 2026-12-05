@@ -251,6 +251,58 @@
         }
       }
     },
+    "/api/ai/seo-defaults/suggest": {
+      "post": {
+        "tags": [
+          "SeoDefaults"
+        ],
+        "summary": "Start proposing a post kind's search and sharing templates (202 with the job id).",
+        "operationId": "Ai_SuggestSeoDefaults",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SeoDefaultsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStarted"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/seo-defaults/availability": {
+      "get": {
+        "tags": [
+          "SeoDefaults"
+        ],
+        "summary": "Whether Suggest with AI can propose a kind's search and sharing templates (ai.use, the tenant's policy, a model).",
+        "operationId": "Ai_SeoDefaultsAvailability",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeywordAvailability"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/ai/jobs/{id}": {
       "get": {
         "tags": [
@@ -1835,6 +1887,16 @@
                 "$ref": "#/components/schemas/MediaPatch"
               }
             ]
+          },
+          "seoDefaults": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SeoDefaultsPatch"
+              }
+            ]
           }
         }
       },
@@ -1972,6 +2034,94 @@
           "version": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "SeoDefaultsRequest": {
+        "required": [
+          "kind",
+          "culture"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "culture": {
+            "type": "string"
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "shareTitle": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "shareDescription": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "SeoDefaultsPatch": {
+        "required": [
+          "kind",
+          "kindVersion",
+          "culture",
+          "templates"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "kindVersion": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "culture": {
+            "type": "string"
+          },
+          "templates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SeoTemplateProposal"
+            }
+          }
+        }
+      },
+      "SeoTemplateProposal": {
+        "required": [
+          "template",
+          "current",
+          "value"
+        ],
+        "type": "object",
+        "properties": {
+          "template": {
+            "type": "string"
+          },
+          "current": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "value": {
+            "type": "string"
           }
         }
       }

@@ -4,6 +4,7 @@ using soft.square.net.WebApi.Modules.Ai.UseCases.Concepts;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Formats;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Jobs;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Media;
+using soft.square.net.WebApi.Modules.Ai.UseCases.SeoDefaults;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Providers;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Seo;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Settings;
@@ -151,6 +152,44 @@ namespace soft.square.net.WebApi.Modules.Ai.Web.Media
 
         private static async Task<Results<Ok<KeywordAvailability>, ProblemHttpResult>> HandleAsync(ISender sender, CancellationToken ct) =>
             (await sender.Send(new GetMediaAvailabilityQuery(), ct)).ToOkResult();
+    }
+}
+
+namespace soft.square.net.WebApi.Modules.Ai.Web.SeoDefaults
+{
+    /// <summary>
+    /// POST /seo-defaults/suggest: propose better search and sharing templates of a post kind (title, description, share
+    /// title and description, with DynamicFields' tokens), for DynamicFields' field builder. 202 with the job; the
+    /// <c>seoDefaults</c> suggestion is at <c>/jobs/{id}/result</c>. The caller must be able to read the kind. Nothing is
+    /// saved until the editor uses the proposals in the builder.
+    /// </summary>
+    public sealed class Suggest : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder group) =>
+            group.MapPost("/suggest", HandleAsync)
+                .RequirePermission(AiPermissions.Use)
+                .WithName("Ai_SuggestSeoDefaults")
+                .WithSummary("Start proposing a post kind's search and sharing templates (202 with the job id).");
+
+        private static async Task<Results<Accepted<JobStarted>, ProblemHttpResult>> HandleAsync(SeoDefaultsRequest request, HttpContext context,
+            ITenantContext tenant, ISender sender, CancellationToken ct) =>
+            (await sender.Send(new StartSeoDefaultsCommand(request, Caller.From(context, tenant)), ct)).ToAcceptedResult(j => $"jobs/{j.JobId}");
+    }
+
+    /// <summary>
+    /// GET /seo-defaults/availability: whether "Suggest with AI" can propose templates for the caller now, so the builder
+    /// shows its button only then. Any signed-in user; it answers false without <c>ai.use</c>. Asks no model.
+    /// </summary>
+    public sealed class Availability : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder group) =>
+            group.MapGet("/availability", HandleAsync)
+                .RequireAuthorization()
+                .WithName("Ai_SeoDefaultsAvailability")
+                .WithSummary("Whether Suggest with AI can propose a kind's search and sharing templates (ai.use, the tenant's policy, a model).");
+
+        private static async Task<Results<Ok<KeywordAvailability>, ProblemHttpResult>> HandleAsync(ISender sender, CancellationToken ct) =>
+            (await sender.Send(new GetSeoDefaultsAvailabilityQuery(), ct)).ToOkResult();
     }
 }
 
