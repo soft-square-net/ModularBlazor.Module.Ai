@@ -15,8 +15,10 @@ namespace soft.square.net.WebApi.Modules.Ai.UseCases.Media;
 /// <summary>
 /// The body of <c>POST /media/describe</c>: the file (a Storage file id), the editor's language (<c>ar</c> or <c>en</c>:
 /// the keyword names are in it) and, when the file is being picked for a post, that post (its title is context).
+/// <see cref="Texts"/>: the texts in the editor's form now, saved or not; when given they stand for the file's saved
+/// texts (what the editor typed counts as written, and is what gets translated).
 /// </summary>
-public sealed record MediaRequest(Guid FileId, string Culture, int? PostId = null);
+public sealed record MediaRequest(Guid FileId, string Culture, int? PostId = null, IReadOnlyList<MediaTextForAi>? Texts = null);
 
 /// <summary>
 /// Proposes the texts and keywords of one file in Module.Media ("Suggest with AI" in its Describe dialog):
@@ -49,6 +51,8 @@ public sealed class MediaCapability(IMediaReader media, IPostReader posts, IKeyw
         var file = await media.GetAsync(request.FileId, run.Caller, ct)
                    ?? throw new CapabilityException("The file was not found, or you may not see it.");
         if (!file.CanEdit) throw new CapabilityException("You may not describe this file.");
+        if (request.Texts is { } typed)
+            file = file with { Texts = [.. typed.Where(t => MediaPrompt.Languages.Contains(t.Language, StringComparer.OrdinalIgnoreCase))] };
 
         var postTitle = await PostTitleAsync(request.PostId, run.Caller, ct);
         var messages = MediaPrompt.Build(file, postTitle, culture, options.Value.MaxContextChars).ToList();
@@ -75,7 +79,10 @@ public sealed class MediaCapability(IMediaReader media, IPostReader posts, IKeyw
             return new CapabilityOutcome([], [new AiIssue("invalid", "The model's answer was not the file's texts.")], Invalid: true);
 
         var patches = new List<SuggestionPatch>();
-        var fields = Proposals(file, answer);
+        var fields = Proposals(file, answer).ToList();
+        // Small models often echo the source or leave the other language empty: ask once more for the translations only.
+        if (Untranslated(file, fields) is { Count: > 0 } missing)
+            fields.AddRange(await TranslateAsync(run, missing, ct));
         if (fields.Count > 0)
             patches.Add(new SuggestionPatch(
                 Id: Guid.NewGuid().ToString("N"),
@@ -106,10 +113,89 @@ public sealed class MediaCapability(IMediaReader media, IPostReader posts, IKeyw
                         : "Names to look for with the Keywords picker; the editor chooses the concepts."));
         }
 
-        return patches.Count > 0
-            ? new CapabilityOutcome(patches, [])
-            : new CapabilityOutcome([], [new AiIssue("nothing", "Nothing to suggest: the texts are written, and the file's name, folders and post say nothing more.")]);
+        if (patches.Count > 0) return new CapabilityOutcome(patches, []);
+        return AllWritten(file)
+            ? new CapabilityOutcome([], [new AiIssue(Written, "Nothing to suggest: every text is written in both languages.")])
+            : new CapabilityOutcome([], [new AiIssue(Nothing, "The assistant proposed nothing for this file. A larger model may do better.")]);
     }
+
+    /// <summary>Issue codes when there is nothing to propose: every text is written, or the model proposed nothing.</summary>
+    public const string Written = "written";
+    public const string Nothing = "nothing";
+
+    /// <summary>A field to translate: <see cref="Text"/> in <see cref="From"/>, into <see cref="To"/>.</summary>
+    public sealed record Missing(string Field, string From, string To, string Text);
+
+    /// <summary>The fields with text in one language only that have no proposal in the other.</summary>
+    public static IReadOnlyList<Missing> Untranslated(MediaForAi file, IReadOnlyList<MediaFieldProposal> proposals)
+    {
+        var missing = new List<Missing>();
+        foreach (var to in MediaPrompt.Languages)
+        {
+            var from = MediaPrompt.Languages.First(l => l != to);
+            foreach (var (key, _) in MediaPrompt.Fields)
+            {
+                if (key == MediaPrompt.AltText && !HasAltText(file)) continue;
+                if (!string.IsNullOrWhiteSpace(Field(file.TextIn(to), key))) continue;
+                if (Field(file.TextIn(from), key) is not { Length: > 0 } text || string.IsNullOrWhiteSpace(text)) continue;
+                if (proposals.Any(p => p.Field == key && p.Language == to)) continue;
+                missing.Add(new Missing(key, from, to, SeoPrompt.Clean(text)));
+            }
+        }
+        return missing;
+    }
+
+    /// <summary>One structured call that translates only <paramref name="missing"/>; what it gets wrong is left out.</summary>
+    private static async Task<IReadOnlyList<MediaFieldProposal>> TranslateAsync(CapabilityRun run, IReadOnlyList<Missing> missing, CancellationToken ct)
+    {
+        var chatOptions = new ChatOptions
+        {
+            ResponseFormat = ChatResponseFormat.ForJsonSchema(JsonSerializer.SerializeToElement(MediaPrompt.TranslationSchema(missing.Count)),
+                "translations", "Translations of a media file's texts."),
+            Temperature = 0.1f,
+            MaxOutputTokens = 1536
+        };
+        run.Output.Append(Environment.NewLine);
+        var text = await AskAsync(run, MediaPrompt.Translation(missing), chatOptions, ct);
+        return Translations(text, missing);
+    }
+
+    /// <summary>The answer of the translation call, matched to <paramref name="missing"/> by position; wrong-language or echoed texts are dropped.</summary>
+    public static IReadOnlyList<MediaFieldProposal> Translations(string answer, IReadOnlyList<Missing> missing)
+    {
+        var parsed = MediaPrompt.ParseTranslations(answer);
+        var result = new List<MediaFieldProposal>();
+        for (var i = 0; i < missing.Count && i < parsed.Count; i++)
+        {
+            var m = missing[i];
+            var max = MediaPrompt.Fields.First(f => f.Key == m.Field).Max;
+            var value = SeoPrompt.Clean(parsed[i]);
+            if (value.Length > max) value = value[..max].TrimEnd();
+            if (Fits(value, m.To, m.Text)) result.Add(new MediaFieldProposal(m.Field, m.To, value, MediaFieldProposal.Translation));
+        }
+        return result;
+    }
+
+    /// <summary>Whether <paramref name="value"/> reads as <paramref name="language"/> and is not a copy of <paramref name="source"/>.</summary>
+    public static bool Fits(string value, string language, string? source)
+    {
+        if (value.Length == 0) return false;
+        if (source is { Length: > 0 } && string.Equals(SeoPrompt.Clean(source), value, StringComparison.OrdinalIgnoreCase)) return false;
+        int arabic = 0, latin = 0;
+        foreach (var c in value)
+        {
+            if (c is >= '\u0600' and <= '\u06FF' or >= '\u0750' and <= '\u077F' or >= '\uFB50' and <= '\uFDFF' or >= '\uFE70' and <= '\uFEFF') arabic++;
+            else if (c is >= 'A' and <= 'Z' or >= 'a' and <= 'z') latin++;
+        }
+        return language == "ar" ? arabic > 0 && arabic >= latin : latin > 0 && latin > arabic;
+    }
+
+    /// <summary>Every field the file needs is written in both languages (alt text for images and videos only).</summary>
+    public static bool AllWritten(MediaForAi file) =>
+        MediaPrompt.Languages.All(l => MediaPrompt.Fields.All(f =>
+            (f.Key == MediaPrompt.AltText && !HasAltText(file)) || !string.IsNullOrWhiteSpace(Field(file.TextIn(l), f.Key))));
+
+    private static bool HasAltText(MediaForAi file) => file.Kind is "Image" or "Video";
 
     /// <summary>The post's title, or null (no post, or one the caller cannot read, or Content unavailable: context only).</summary>
     private async Task<string?> PostTitleAsync(int? postId, CallerCredentials caller, CancellationToken ct)
@@ -208,9 +294,12 @@ public sealed class MediaCapability(IMediaReader media, IPostReader posts, IKeyw
             foreach (var (key, _) in MediaPrompt.Fields)
             {
                 if (!string.IsNullOrWhiteSpace(Field(file.TextIn(language), key))) continue;
+                if (key == MediaPrompt.AltText && !HasAltText(file)) continue;
                 var value = answer.Text(language, key);
-                if (value.Length == 0) continue;
-                var basis = string.IsNullOrWhiteSpace(Field(file.TextIn(other), key)) ? MediaFieldProposal.Draft : MediaFieldProposal.Translation;
+                var source = Field(file.TextIn(other), key);
+                // A text in the wrong language, or the other language's text copied, is no proposal.
+                if (!Fits(value, language, source)) continue;
+                var basis = string.IsNullOrWhiteSpace(source) ? MediaFieldProposal.Draft : MediaFieldProposal.Translation;
                 proposals.Add(new MediaFieldProposal(key, language, value, basis));
             }
         }

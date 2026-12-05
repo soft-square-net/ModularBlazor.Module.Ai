@@ -45,7 +45,7 @@ The module's id, route prefix and database schema are `ai`.
 | `POST /formats/{patchId}/reject` | `ai.use` | 204: the editor dismissed the format |
 | `GET /formats/proposals?since=&postKind=&take=` | `ai.configure` | created formats and their dispositions, in the training shape (no text, no user) |
 | `GET /keywords/availability` | signed in | `{ available, reason }`: whether "Suggest with AI" can serve the caller (`not-allowed`, `off`, `no-model`); asks no model |
-| `POST /media/describe` `{ fileId, culture, postId? }` | `ai.use` | 202 `{ jobId, ... }`: a file's texts and keywords for Module.Media (below) |
+| `POST /media/describe` `{ fileId, culture, postId?, texts? }` | `ai.use` | 202 `{ jobId, ... }`: a file's texts and keywords for Module.Media (below) |
 | `GET /media/availability` | signed in | `{ available, reason }`: the same question for the `media` policy |
 | `GET /jobs/{id}?after=` | `ai.use` | status and the streamed chunks after `after` (catch-up) |
 | `GET /jobs/{id}/result` | `ai.use` | `{ patches: SuggestionPatch[], issues, servedBy, note }`; 409 while it runs |
@@ -164,15 +164,22 @@ policy; structured priority; Off: no model call). `GET /media/availability` tell
 1. The job reads the file from Media as the caller (`POST /api/media/files`): its name, type, texts, keywords and
    version. The caller must be allowed to describe it (Write extended attributes in Storage), or the job fails. The
    folder names come from Storage (`GET /api/storage/items/{id}`) and, when `postId` is given (the file is being picked
-   for a post), the post's title from Content; both are context only and left out when they cannot be read.
+   for a post), the post's title from Content; both are context only and left out when they cannot be read. `texts`
+   (`[{ language, description, altText, caption, credit }]`) are the texts in the editor's form now, saved or not: when
+   given, they stand for the saved ones.
 2. The model answers the description, alt text and caption in Arabic and English, and at most 10 keyword names in the
    editor's language (`culture`), as structured output. A field with text in the other language only is
    **translated**; a field empty in both is **drafted** from what the data says plainly, or left empty: the model is
-   told never to guess what a picture shows, and never to write a credit, date or name that is not in the data.
+   told never to guess what a picture shows, and never to write a credit, date or name that is not in the data. A
+   proposal in the wrong language, or a copy of the other language's text, is dropped (small models often echo the
+   source); a field that has text in one language and still no proposal in the other is then translated in one more,
+   translation-only call.
 3. The result (`GET /jobs/{id}/result`) has a `media` patch (`{ fileId, culture, fields: [{ field, language, value,
    basis }] }`, `basis`: `translation` or `draft`) with proposals for the fields that are **empty now** only (a text
    the editor wrote is never proposed again), and a `keywords` patch with the names and the concepts Keywords matched
-   to each (as in SEO), without the concepts the file already has. `baseVersion` is the file's Media version.
+   to each (as in SEO), without the concepts the file already has. `baseVersion` is the file's Media version. With
+   nothing to propose, the result has one issue: `written` (every text is written in both languages) or `nothing`
+   (the model proposed nothing; a larger model may do better).
 4. Nothing is saved: the editor uses each proposal in the dialog, ticks the keywords (or creates a new name with
    Keywords' create-concept dialog), and saves with Media's `PUT /files/{id}`.
 
