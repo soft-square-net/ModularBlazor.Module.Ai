@@ -1398,6 +1398,54 @@
               "integer"
             ],
             "format": "int32"
+          },
+          "texts": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/MediaTextForAi"
+            }
+          }
+        }
+      },
+      "MediaTextForAi": {
+        "required": [
+          "language",
+          "description",
+          "altText",
+          "caption",
+          "credit"
+        ],
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "altText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "caption": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "credit": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
