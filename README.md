@@ -47,6 +47,8 @@ The module's id, route prefix and database schema are `ai`.
 | `GET /keywords/availability` | signed in | `{ available, reason }`: whether "Suggest with AI" can serve the caller (`not-allowed`, `off`, `no-model`); asks no model |
 | `POST /media/describe` `{ fileId, culture, postId?, texts? }` | `ai.use` | 202 `{ jobId, ... }`: a file's texts and keywords for Module.Media (below) |
 | `GET /media/availability` | signed in | `{ available, reason }`: the same question for the `media` policy |
+| `POST /seo-defaults/suggest` `{ kind, culture, title?, description?, shareTitle?, shareDescription? }` | `ai.use` | 202 `{ jobId, ... }`: a post kind's search and sharing templates for DynamicFields' builder (below) |
+| `GET /seo-defaults/availability` | signed in | `{ available, reason }`: the same question for the `seo-defaults` policy |
 | `GET /jobs/{id}?after=` | `ai.use` | status and the streamed chunks after `after` (catch-up) |
 | `GET /jobs/{id}/result` | `ai.use` | `{ patches: SuggestionPatch[], issues, servedBy, note }`; 409 while it runs |
 | `POST /jobs/{id}/cancel` | `ai.use` | 204 |
@@ -184,6 +186,26 @@ policy; structured priority; Off: no model call). `GET /media/availability` tell
    Keywords' create-concept dialog), and saves with Media's `PUT /files/{id}`.
 
 Image captioning (what a picture shows, from its pixels) is not in this version.
+
+### Search and sharing templates (DynamicFields' "Suggest with AI")
+
+A post kind has default search and sharing texts written as templates with tokens (DynamicFields'
+`docs/seo-defaults.md`: `{headline} | {site}`). The field builder asks for better ones (`POST /seo-defaults/suggest`, a
+`seo-defaults` job with its own policy; structured priority; Off: no model call); `GET /seo-defaults/availability`
+tells it whether to show the button.
+
+1. The job reads the kind's newest published version from DynamicFields as the caller (a kind they may not read: the
+   job fails). The builder sends its templates as they are now, unsaved ones included.
+2. The model answers the four templates (`title`, `description`, `shareTitle`, `shareDescription`) and its reasons in
+   the editor's language. It may use only DynamicFields' tokens (`{headline}`, `{site}`, `{section}`, `{summary}`,
+   `{author}`, `{date}`) and no words of any language, since one template serves Arabic and English pages. Each
+   template is checked (no unknown token, no words, at most 300 characters, the title names `{headline}`); one repair
+   round, then a template that still fails is left out.
+3. The result has a `seoDefaults` patch (`{ kind, kindVersion, culture, templates: [{ template, current, value }] }`)
+   with the templates that differ from the builder's.
+4. Nothing is saved: the editor uses each proposal in the builder, then saves and publishes the field there.
+
+A post's own SEO values are still proposed by `POST /seo/optimize` (above).
 
 Live messages:
 

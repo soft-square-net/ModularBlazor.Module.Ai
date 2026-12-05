@@ -28,6 +28,10 @@ public sealed class AiRoutes : ICarterModule
         Media.Describe.Map(media);
         Media.Availability.Map(media);
 
+        var seoDefaults = app.MapGroup("/seo-defaults").WithTags("SeoDefaults").AddEndpointFilter<AiProblemsFilter>();
+        SeoDefaults.Suggest.Map(seoDefaults);
+        SeoDefaults.Availability.Map(seoDefaults);
+
         var jobs = app.MapGroup("/jobs").WithTags("Jobs").AddEndpointFilter<AiProblemsFilter>();
         Jobs.Get.Map(jobs);
         Jobs.GetResult.Map(jobs);

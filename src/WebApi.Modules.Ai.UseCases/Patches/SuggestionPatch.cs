@@ -22,6 +22,9 @@ namespace soft.square.net.WebApi.Modules.Ai.UseCases.Patches;
 /// the ones the editor uses into its form, and the editor saves them with Media's <c>PUT /files/{id}</c>.
 /// <see cref="BaseVersion"/> is the file's Media version (0: not described yet), <see cref="PostId"/> the post the file
 /// was picked for (0: none).</item>
+/// <item><c>seoDefaults</c> (<see cref="SeoDefaults"/>): templates of a post kind's search and sharing defaults;
+/// DynamicFields' field builder puts the ones the editor uses into its form, and the editor saves and publishes the field.
+/// <see cref="BaseVersion"/> is the kind's field version read, <see cref="PostId"/> 0.</item>
 /// </list>
 /// </summary>
 public sealed record SuggestionPatch(
@@ -37,7 +40,8 @@ public sealed record SuggestionPatch(
     double? Confidence = null,
     ConceptsPatch? Concepts = null,
     DisplayPatch? Display = null,
-    MediaPatch? Media = null);
+    MediaPatch? Media = null,
+    SeoDefaultsPatch? SeoDefaults = null);
 
 /// <summary>The targets of <see cref="SuggestionPatch"/>.</summary>
 public static class PatchTargets
@@ -49,7 +53,20 @@ public static class PatchTargets
     public const string Concepts = "concepts";
     public const string Display = "display";
     public const string Media = "media";
+    public const string SeoDefaults = "seoDefaults";
 }
+
+/// <summary>
+/// Proposed search and sharing templates of post kind <see cref="Kind"/> (read at field version <see cref="KindVersion"/>):
+/// one per template that differs from the builder's. <see cref="Culture"/>: the language of the patch's rationale.
+/// </summary>
+public sealed record SeoDefaultsPatch(string Kind, int KindVersion, string Culture, IReadOnlyList<SeoTemplateProposal> Templates);
+
+/// <summary>
+/// One proposed template: <see cref="Template"/> (<c>title</c>, <c>description</c>, <c>shareTitle</c> or
+/// <c>shareDescription</c>), the builder's template when asked (<see cref="Current"/>, null: none) and the proposal.
+/// </summary>
+public sealed record SeoTemplateProposal(string Template, string? Current, string Value);
 
 /// <summary>
 /// Proposed texts of file <see cref="FileId"/>, one per field and language, only for the fields that are empty now: a text

@@ -7,6 +7,7 @@ using soft.square.net.WebApi.Modules.Ai.UseCases.Concepts;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Formats;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Jobs;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Media;
+using soft.square.net.WebApi.Modules.Ai.UseCases.SeoDefaults;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Routing;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Seo;
 
@@ -31,6 +32,7 @@ public static class ServiceConfigs
         services.AddScoped<IAiCapability, KeywordsCapability>();
         services.AddScoped<IAiCapability, FormatCapability>();
         services.AddScoped<IAiCapability, MediaCapability>();
+        services.AddScoped<IAiCapability, SeoDefaultsCapability>();
         services.AddScoped<IFormatExamples, TenantFormatExamples>();
 
         services.AddHttpContextAccessor();
