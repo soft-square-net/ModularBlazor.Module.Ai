@@ -216,6 +216,42 @@ The host gives a provider `Providers:Timeout` (15 seconds by default). When that
 cancelled: the next ask for the same post, version and language by the same user gets its answer instead of starting
 another model call.
 
+#### Similar posts vote (phase A3)
+
+The model only reads the post it is given. Step 4 above is then refined by what the tenant's own newsroom did with
+**similar published posts**, which fixes names the model words differently from the concepts and finds concepts it
+missed. The job asks, all as the caller (their permissions apply; anything refused is simply not counted):
+
+1. Search's `POST /api/search/similar-text` with the post's title and text: the nearest published posts by meaning and
+   words (hybrid), at most `Ai:KeywordVotePosts` (5), never the post itself.
+2. Content, for each of those posts, and the post's field schema from DynamicFields: the concept ids in its Keyword
+   values (`x-reference: keyword`, in any group).
+3. Keywords' `GET /api/keywords/concepts/lookup`: the names of the voted concepts in the language asked (a concept
+   Keywords does not return is not voted for).
+
+A concept's **share** is the weight of the similar posts that carry it over the weight of all of them (the nearest post
+weighs 1, then 0.8, 0.67, 0.57, 0.5). The votes then only **rank, confirm and offer**; they never create or choose:
+
+| Case | Result (`basis`) |
+| --- | --- |
+| The model named it and Keywords has it by that very name | that concept, as before. Its score is 0.8 × the model's + 0.2 × its share, so what similar posts confirm ranks higher (`name`, or `name+votes` when similar posts carry it too) |
+| The name has no concept of that very name, but a like concept (Keywords score ≥ 0.7, e.g. "heavy rain" for "rain") is carried by at least two similar posts with a share of 0.35 or more | that existing concept stands for the name (`name+votes`, score at most 0.7) instead of a new name |
+| Like concepts exist but nothing confirms one | still a **new name**; the like concepts are listed with the voted ones first (`new`) |
+| The model did not name it, but most of the similar posts (70 %, at least two) carry it | offered **after** the model's picks, scored at most 0.55 (`votes`), at most a fifth of `take` of them |
+| Carried by the post already, or dismissed by the editor; the same concept twice; two new names that read alike (case, accents, Arabic letter forms, the article) | left out once |
+
+Every suggestion keeps `votes` (how many similar posts carry it) and the patch keeps `relatedPosts`; the suggester
+adds "On 4 of the 5 most similar published posts" (موجود في ٤ من أقرب ٥ منشورات مشابهة) to the reasons. Everything
+still goes through the existing flow: concept suggestions are offered as chips for the editor to tick, names with no
+concept go to the picker (and to Keywords' create-concept dialog) as suggestions. **Creating a concept stays the
+editor's.** Whether a chip starts ticked is the consumer's rule (A1-K's panel ticks only exact matches); the `basis`
+and `votes` are there so a consumer can follow it.
+
+Without Search (not installed, no `similar-text`, no index, no `search.query`), without Content or Keywords, or with
+`Ai:KeywordVotePosts` 0, the votes are absent and the answer is the model's alone, with nothing failing. The local-only
+lock and the tenant's `keywords` policy decide which model runs exactly as before: the votes call no model and send no
+text outside the platform (Search embeds with its own local model).
+
 ### File descriptions (Module.Media's "Suggest with AI")
 
 Module.Media's Describe dialog asks for the texts of one file (`POST /media/describe`, a `media` job with its own
@@ -291,6 +327,7 @@ Live messages:
 | `Ai:CallTimeoutSeconds` | `180` | one job's time limit |
 | `Ai:GroundingPassages` | `3` | related posts given to compose as context (0 to 5; 0: none) |
 | `Ai:GroundingPassageChars` | `400` | characters of each passage |
+| `Ai:KeywordVotePosts` | `5` | similar published posts that vote on keyword suggestions (0 to 10; 0: no votes) |
 
 ## Client
 
@@ -424,8 +461,9 @@ http://localhost:5080/scalar. Data stays in the Docker volumes `ai-playground-da
 
 - **External providers (A4).** OpenAI, Azure OpenAI and OpenAI-compatible can be configured, but calls to them are
   served locally with a note. Escalation, redaction and residency rules come with them.
-- **Search S2 grounding** needs a Search that has `similar-text`; an older Search is served by the S1 stand-in. Keyword suggestions for a block come with A3; Keywords is served as "Suggest with
-  AI" (above).
+- **Search S2 grounding** needs a Search that has `similar-text`; an older Search is served by the S1 stand-in.
+- **Votes need tagged posts.** A tenant with few published posts that carry Keyword values gets few or no votes (the
+  answer is then the model's alone). Learning from what editors accept or edit, and few-shot examples, come with A4.
 - **Analysis of unsaved studio state.** The model sees the saved design of the view; a part that exists only in the
   studio's unsaved edits is refused by the studio when applied.
 - **Keywords applied for you.** Matches are offered, never chosen: the editor ticks them or uses the picker, and

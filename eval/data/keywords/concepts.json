@@ -1,0 +1,567 @@
+[
+ {
+  "id": 1,
+  "type": "Place",
+  "labels": {
+   "en": [
+    "Alexandria"
+   ],
+   "ar": [
+    "الإسكندرية"
+   ]
+  }
+ },
+ {
+  "id": 2,
+  "type": "Thing",
+  "labels": {
+   "en": [
+    "Floods",
+    "Flooding"
+   ],
+   "ar": [
+    "السيول",
+    "الفيضانات"
+   ]
+  }
+ },
+ {
+  "id": 3,
+  "type": "Organization",
+  "labels": {
+   "en": [
+    "Egyptian Meteorological Authority",
+    "Meteorological Authority"
+   ],
+   "ar": [
+    "الهيئة العامة للأرصاد الجوية",
+    "هيئة الأرصاد"
+   ]
+  }
+ },
+ {
+  "id": 4,
+  "type": "Thing",
+  "labels": {
+   "en": [
+    "Rain"
+   ],
+   "ar": [
+    "الأمطار",
+    "المطر"
+   ]
+  }
+ },
+ {
+  "id": 5,
+  "type": "Organization",
+  "labels": {
+   "en": [
+    "Civil Defense"
+   ],
+   "ar": [
+    "الدفاع المدني"
+   ]
+  }
+ },
+ {
+  "id": 6,
+  "type": "Organization",
+  "labels": {
+   "en": [
+    "Central Bank of Egypt",
+    "Central Bank"
+   ],
+   "ar": [
+    "البنك المركزي المصري",
+    "البنك المركزي"
+   ]
+  }
+ },
+ {
+  "id": 7,
+  "type": "Thing",
+  "labels": {
+   "en": [
+    "Inflation"
+   ],
+   "ar": [
+    "التضخم"
+   ]
+  }
+ },
+ {
+  "id": 8,
+  "type": "Thing",
+  "labels": {
+   "en": [
+    "Egyptian pound",
+    "Pound"
+   ],
+   "ar": [
+    "الجنيه المصري",
+    "الجنيه"
+   ]
+  }
+ },
+ {
+  "id": 9,
+  "type": "Thing",
+  "labels": {
+   "en": [
+    "Interest rates"
+   ],
+   "ar": [
+    "أسعار الفائدة",
+    "الفائدة"
+   ]
+  }
+ },
+ {
+  "id": 10,
+  "type": "Thing",
+  "labels": {
+   "en": [
+    "Exports"
+   ],
+   "ar": [
+    "الصادرات"
+   ]
+  }
+ },
+ {
+  "id": 11,
+  "type": "Place",
+  "labels": {
+   "en": [
+    "Suez Canal"
+   ],
+   "ar": [
+    "قناة السويس"
+   ]
+  }
+ },
+ {
+  "id": 12,
+  "type": "Organization",
+  "labels": {
+   "en": [
+    "Ministry of Health",
+    "Health Ministry"
+   ],
+   "ar": [
+    "وزارة الصحة والسكان",
+    "وزارة الصحة"
+   ]
+  }
+ },
+ {
+  "id": 13,
+  "type": "Thing",
+  "labels": {
+   "en": [
+    "Vaccination"
+   ],
+   "ar": [
+    "التطعيم",
+    "التطعيمات"
+   ]
+  }
+ },
+ {
+  "id": 14,
+  "type": "Organization",
+  "labels": {
+   "en": [
+    "World Health Organization",
+    "WHO"
+   ],
+   "ar": [
+    "منظمة الصحة العالمية"
+   ]
+  }
+ },
+ {
+  "id": 15,
+  "type": "Thing",
+  "labels": {
+   "en": [
+    "Hospitals"
+   ],
+   "ar": [
+    "المستشفيات"
+   ]
+  }
+ },
+ {
+  "id": 16,
+  "type": "Thing",
+  "labels": {
+   "en": [
+    "Influenza",
+    "Flu"
+   ],
+   "ar": [
+    "الإنفلونزا"
+   ]
+  }
+ },
+ {
+  "id": 17,
+  "type": "Organization",
+  "labels": {
+   "en": [
+    "Ministry of Education",
+    "Education Ministry"
+   ],
+   "ar": [
+    "وزارة التربية والتعليم",
+    "وزارة التعليم"
+   ]
+  }
+ },
+ {
+  "id": 18,
+  "type": "Organization",
+  "labels": {
+   "en": [
+    "Cairo University"
+   ],
+   "ar": [
+    "جامعة القاهرة"
+   ]
+  }
+ },
+ {
+  "id": 19,
+  "type": "Thing",
+  "labels": {
+   "en": [
+    "Exams"
+   ],
+   "ar": [
+    "الامتحانات"
+   ]
+  }
+ },
+ {
+  "id": 20,
+  "type": "Thing",
+  "labels": {
+   "en": [
+    "Scholarships"
+   ],
+   "ar": [
+    "المنح الدراسية",
+    "المنح"
+   ]
+  }
+ },
+ {
+  "id": 21,
+  "type": "Place",
+  "labels": {
+   "en": [
+    "Cairo"
+   ],
+   "ar": [
+    "القاهرة"
+   ]
+  }
+ },
+ {
+  "id": 22,
+  "type": "Organization",
+  "labels": {
+   "en": [
+    "Al Ahly",
+    "Ahly"
+   ],
+   "ar": [
+    "الأهلي",
+    "النادي الأهلي"
+   ]
+  }
+ },
+ {
+  "id": 23,
+  "type": "Organization",
+  "labels": {
+   "en": [
+    "Zamalek"
+   ],
+   "ar": [
+    "الزمالك",
+    "نادي الزمالك"
+   ]
+  }
+ },
+ {
+  "id": 24,
+  "type": "Thing",
+  "labels": {
+   "en": [
+    "Egyptian Premier League",
+    "Premier League"
+   ],
+   "ar": [
+    "الدوري المصري",
+    "الدوري المصري الممتاز"
+   ]
+  }
+ },
+ {
+  "id": 25,
+  "type": "Person",
+  "labels": {
+   "en": [
+    "Mohamed Salah"
+   ],
+   "ar": [
+    "محمد صلاح"
+   ]
+  }
+ },
+ {
+  "id": 26,
+  "type": "Event",
+  "labels": {
+   "en": [
+    "Africa Cup of Nations",
+    "AFCON"
+   ],
+   "ar": [
+    "كأس الأمم الأفريقية"
+   ]
+  }
+ },
+ {
+  "id": 27,
+  "type": "Thing",
+  "labels": {
+   "en": [
+    "Football"
+   ],
+   "ar": [
+    "كرة القدم"
+   ]
+  }
+ },
+ {
+  "id": 28,
+  "type": "Thing",
+  "labels": {
+   "en": [
+    "Solar energy"
+   ],
+   "ar": [
+    "الطاقة الشمسية"
+   ]
+  }
+ },
+ {
+  "id": 29,
+  "type": "Thing",
+  "labels": {
+   "en": [
+    "Electricity"
+   ],
+   "ar": [
+    "الكهرباء"
+   ]
+  }
+ },
+ {
+  "id": 30,
+  "type": "Place",
+  "labels": {
+   "en": [
+    "Aswan"
+   ],
+   "ar": [
+    "أسوان"
+   ]
+  }
+ },
+ {
+  "id": 31,
+  "type": "Organization",
+  "labels": {
+   "en": [
+    "Ministry of Electricity",
+    "Electricity Ministry"
+   ],
+   "ar": [
+    "وزارة الكهرباء",
+    "وزارة الكهرباء والطاقة المتجددة"
+   ]
+  }
+ },
+ {
+  "id": 32,
+  "type": "Thing",
+  "labels": {
+   "en": [
+    "Renewable energy"
+   ],
+   "ar": [
+    "الطاقة المتجددة"
+   ]
+  }
+ },
+ {
+  "id": 33,
+  "type": "Organization",
+  "labels": {
+   "en": [
+    "Cairo Metro",
+    "Metro"
+   ],
+   "ar": [
+    "مترو القاهرة",
+    "مترو الأنفاق"
+   ]
+  }
+ },
+ {
+  "id": 34,
+  "type": "Organization",
+  "labels": {
+   "en": [
+    "Egyptian National Railways",
+    "Railways"
+   ],
+   "ar": [
+    "السكك الحديدية",
+    "هيئة السكك الحديدية"
+   ]
+  }
+ },
+ {
+  "id": 35,
+  "type": "Place",
+  "labels": {
+   "en": [
+    "Cairo Airport",
+    "Cairo International Airport"
+   ],
+   "ar": [
+    "مطار القاهرة",
+    "مطار القاهرة الدولي"
+   ]
+  }
+ },
+ {
+  "id": 36,
+  "type": "Thing",
+  "labels": {
+   "en": [
+    "Traffic"
+   ],
+   "ar": [
+    "المرور",
+    "الازدحام المروري"
+   ]
+  }
+ },
+ {
+  "id": 37,
+  "type": "Thing",
+  "labels": {
+   "en": [
+    "Cybersecurity"
+   ],
+   "ar": [
+    "الأمن السيبراني"
+   ]
+  }
+ },
+ {
+  "id": 38,
+  "type": "Thing",
+  "labels": {
+   "en": [
+    "Artificial intelligence",
+    "AI"
+   ],
+   "ar": [
+    "الذكاء الاصطناعي"
+   ]
+  }
+ },
+ {
+  "id": 39,
+  "type": "Event",
+  "labels": {
+   "en": [
+    "Cairo International Film Festival",
+    "Cairo Film Festival"
+   ],
+   "ar": [
+    "مهرجان القاهرة السينمائي",
+    "مهرجان القاهرة السينمائي الدولي"
+   ]
+  }
+ },
+ {
+  "id": 40,
+  "type": "Place",
+  "labels": {
+   "en": [
+    "Grand Egyptian Museum"
+   ],
+   "ar": [
+    "المتحف المصري الكبير"
+   ]
+  }
+ },
+ {
+  "id": 41,
+  "type": "Thing",
+  "labels": {
+   "en": [
+    "Tourism"
+   ],
+   "ar": [
+    "السياحة"
+   ]
+  }
+ },
+ {
+  "id": 42,
+  "type": "Place",
+  "labels": {
+   "en": [
+    "Nile"
+   ],
+   "ar": [
+    "نهر النيل",
+    "النيل"
+   ]
+  }
+ },
+ {
+  "id": 43,
+  "type": "Thing",
+  "labels": {
+   "en": [
+    "Agriculture"
+   ],
+   "ar": [
+    "الزراعة"
+   ]
+  }
+ },
+ {
+  "id": 44,
+  "type": "Thing",
+  "labels": {
+   "en": [
+    "Wheat"
+   ],
+   "ar": [
+    "القمح"
+   ]
+  }
+ }
+]

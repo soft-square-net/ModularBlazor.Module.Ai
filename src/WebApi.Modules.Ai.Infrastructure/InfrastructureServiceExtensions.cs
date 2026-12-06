@@ -9,6 +9,7 @@ using soft.square.net.WebApi.Modules.Ai.Infrastructure.Security;
 using soft.square.net.WebApi.Modules.Ai.UseCases;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Analysis;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Compose;
+using soft.square.net.WebApi.Modules.Ai.UseCases.Concepts;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Formats;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Jobs;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Media;
@@ -51,6 +52,11 @@ public static class InfrastructureServiceExtensions
             sp.GetRequiredService<IOptions<AiOptions>>()));
         services.AddTransient<IKeywordMatcher>(sp => new KeywordsMatcher(sp.GetRequiredService<ModuleHttp>().Create(calls),
             sp.GetRequiredService<IOptions<AiOptions>>()));
+        services.AddTransient<IConceptLookup>(sp => new KeywordsMatcher(sp.GetRequiredService<ModuleHttp>().Create(calls),
+            sp.GetRequiredService<IOptions<AiOptions>>()));
+        services.AddTransient<ISimilarPosts>(sp => new SearchSimilarPosts(sp.GetRequiredService<ModuleHttp>().Create(calls),
+            sp.GetRequiredService<IOptions<AiOptions>>()));
+        services.AddTransient<IRelatedConcepts, RelatedConceptsReader>();
         services.AddTransient<IKindReader>(sp => new DynamicFieldsKinds(sp.GetRequiredService<ModuleHttp>().Create(calls),
             sp.GetRequiredService<IOptions<AiOptions>>()));
         services.AddTransient<IDisplayCatalog>(sp => new DynamicFieldsDisplays(sp.GetRequiredService<ModuleHttp>().Create(calls),

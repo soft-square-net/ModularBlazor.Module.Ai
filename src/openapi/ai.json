@@ -1262,7 +1262,8 @@
         "required": [
           "culture",
           "suggestions",
-          "matched"
+          "matched",
+          "relatedPosts"
         ],
         "type": "object",
         "properties": {
@@ -1277,6 +1278,10 @@
           },
           "matched": {
             "type": "boolean"
+          },
+          "relatedPosts": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -1287,7 +1292,9 @@
           "type",
           "fit",
           "score",
-          "reason"
+          "reason",
+          "votes",
+          "basis"
         ],
         "type": "object",
         "properties": {
@@ -1327,6 +1334,13 @@
             "items": {
               "$ref": "#/components/schemas/ConceptMatch"
             }
+          },
+          "votes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "basis": {
+            "type": "string"
           }
         }
       },
@@ -1471,7 +1485,7 @@
           "patchId": {
             "type": "string"
           },
-          "trees": { },
+          "trees": {},
           "title": {
             "type": [
               "null",
@@ -1705,7 +1719,7 @@
           }
         }
       },
-      "JsonElement": { },
+      "JsonElement": {},
       "KeywordAvailability": {
         "required": [
           "available"

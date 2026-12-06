@@ -195,7 +195,7 @@ public sealed record KeywordValue(string Key, bool Multiple);
 /// The concepts the model proposes for a post (<see cref="Culture"/>: the language the names are in), best first.
 /// <see cref="Matched"/>: false when Keywords could not be asked; every suggestion is then a new name.
 /// </summary>
-public sealed record ConceptsPatch(string Culture, IReadOnlyList<ConceptSuggestion> Suggestions, bool Matched);
+public sealed record ConceptsPatch(string Culture, IReadOnlyList<ConceptSuggestion> Suggestions, bool Matched, int RelatedPosts = 0);
 
 /// <summary>
 /// One proposed concept. <see cref="ConceptId"/> is set only when Keywords has a concept of that very name
@@ -203,9 +203,21 @@ public sealed record ConceptsPatch(string Culture, IReadOnlyList<ConceptSuggesti
 /// <see cref="Type"/>, and <see cref="Similar"/> lists the concepts like it (the create-concept dialog shows them too).
 /// <see cref="Score"/>: from 0 to 1. <see cref="Fit"/>: <c>about</c>, <c>mentions</c> or <c>keywords</c>.
 /// <see cref="Reason"/>: the model's words, in the post's language.
+/// <see cref="Votes"/>: how many of the <see cref="ConceptsPatch.RelatedPosts"/> similar published posts carry this concept
+/// (A3: Search's similarity votes rank and confirm; they never choose). <see cref="Basis"/>: <c>name</c> (the model named it,
+/// Keywords has it), <c>name+votes</c> (and similar posts carry it too), <c>votes</c> (only similar posts carry it: the model
+/// did not name it), <c>new</c> (a name no concept has yet).
 /// </summary>
 public sealed record ConceptSuggestion(string Name, string? ConceptId, string? Type, string Fit, double Score, string? Reason,
-    IReadOnlyList<ConceptMatch>? Similar = null);
+    IReadOnlyList<ConceptMatch>? Similar = null, int Votes = 0, string Basis = SuggestionBases.Name);
+
+public static class SuggestionBases
+{
+    public const string Name = "name";
+    public const string NameAndVotes = "name+votes";
+    public const string Votes = "votes";
+    public const string New = "new";
+}
 
 /// <summary>A problem found in a suggestion (a validation issue that remained) or with the request (no seo values).</summary>
 public sealed record AiIssue(string Code, string Message, string? Path = null);
