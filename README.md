@@ -4,8 +4,9 @@ The newsroom's AI assistant: a runtime module of the
 [ModularBlazor](https://github.com/soft-square-net/ModularBlazor.Platform) platform, in
 [Ardalis Clean Architecture](https://github.com/ardalis/CleanArchitecture) layers (generated from `platform-module-ca`).
 
-It proposes values for a post, and the editor decides what to apply. Version 0.1 (plan phase A1) does SEO: the
-search and sharing values of a post (the field's `seo` group), written by a local model (Ollama). Every tenant chooses
+It proposes values for a post, and the editor decides what to apply. It does SEO (plan phase A1: the search and
+sharing values of a post, the field's `seo` group), and, with phase A2, writes and rephrases a text value as you watch,
+explains and fixes what the studio reports, and suggests theme tokens. All with a local model (Ollama). Every tenant chooses
 its providers, keys and policies; nothing leaves for an external provider while the tenant's local-only lock is on,
 which is the default.
 
@@ -49,6 +50,10 @@ The module's id, route prefix and database schema are `ai`.
 | `GET /media/availability` | signed in | `{ available, reason }`: the same question for the `media` policy |
 | `POST /seo-defaults/suggest` `{ kind, culture, title?, description?, shareTitle?, shareDescription? }` | `ai.use` | 202 `{ jobId, ... }`: a post kind's search and sharing templates for DynamicFields' builder (below) |
 | `GET /seo-defaults/availability` | signed in | `{ available, reason }`: the same question for the `seo-defaults` policy |
+| `POST /compose` `{ postId, part, key?, mode, culture, style?, instruction? }` | `ai.use` | 202 `{ jobId, ... }`: write (`compose`) or rewrite (`rephrase`) one text value, streamed (below) |
+| `GET /compose/values?postId=&part=` | `ai.use` | the text values of a part the assistant may write: `{ key, label, richText, required, maxLength, level, empty, baseVersion }` |
+| `POST /compose/apply` `{ postId, part, key, text, baseVersion }` | `ai.use` | saves the (edited) text through Content as the caller; 409 when the text moved, 403 without the rich text right, 400 over the limit |
+| `POST /analyze` `{ postId, view, culture, mode, selection?, problems? }` | `ai.use` | 202 `{ jobId, ... }`: `explain` the studio's problems with fixes, or `style` (theme tokens for the view or the selection) |
 | `GET /jobs/{id}?after=` | `ai.use` | status and the streamed chunks after `after` (catch-up) |
 | `GET /jobs/{id}/result` | `ai.use` | `{ patches: SuggestionPatch[], issues, servedBy, note }`; 409 while it runs |
 | `POST /jobs/{id}/cancel` | `ai.use` | 204 |
@@ -90,6 +95,57 @@ A job belongs to the user who started it: anyone else (another user, another ten
    group has Keyword values. **Nothing is saved** until the editor applies it and saves (Client, below).
    The language is the post's: the app's default language.
 6. Usage is recorded: tokens, time and outcome, never the text.
+
+### Write text and fix layout (phase A2)
+
+**Compose and rephrase** write one text value of a post (a block's text, or a property such as the lead). The part is
+the studio's part id (`content:{id}` for a block of shared content, `prop:{key}` for a root property); a part with
+more than one text value needs `key`. Plain Text and RichText values only: references, lookups, numbers and
+files are never written by the model.
+
+1. `POST /compose` reads the value from Content as the caller (its text, the version, and the caller's rich text
+   right), then the post. With `Ai:GroundingPassages` > 0 it adds a few capped passages of related posts as context
+   (below). The job runs at the *interactive* priority of the GPU gate, ahead of structured and background work.
+2. The text streams to the user's live topic as `ai.chunk { jobId, seq, text }`, batched every `Ai:ChunkIntervalMs`
+   (120 ms by default). `seq` is the chunk number inside the job (the topic's own sequence is not used); a missed
+   number or a reconnect is caught up with `GET /jobs/{id}?after=seq`, and the panel polls while the channel is down.
+   The finished text is read from `GET /jobs/{id}/result`, never sent over the hub. `POST /jobs/{id}/cancel` stops the
+   model call. The model answers `{"text": "..."}` under a JSON schema and the text value is streamed as it arrives
+   (a grammar-constrained answer cannot begin with reasoning, which qwen3:4b on Ollama 0.9.0 otherwise writes into the
+   text whatever the thinking switch says); every Ollama call also sends `think: false`, and `<think>` blocks are filtered.
+3. The result is a `text` patch `{ part, key, label, mode, culture, richText, level, text, current, maxLength }` at the
+   value's version. **Nothing is saved.** The editor may edit the text, then **Apply** (`POST /compose/apply`): the
+   value is read again, the text is cleaned *again* to what the caller may write, and Content has the last word
+   (version, rights and the field's rules).
+4. Rich text: the answer is cleaned to the tags the caller's right allows: `content.richtext.basic` is paragraphs,
+   line breaks, bold, italic and underline; `content.richtext.full` adds links (safe `href` only), h2-h4, lists and
+   quotes. Without either right the assistant refuses (`no-richtext-right`); with `basic`, a text that already has
+   links, headings, lists or quotes is refused too (`richtext-formatting`), because Content would refuse the change.
+5. A plain text over the value's `maxLength` is returned with a `too-long` issue and cannot be applied.
+
+**Grounding.** The passages come from Search's `POST /api/search/related` (S1, BM25 over published posts, as the
+caller), falling back to `POST /api/search/query` when the post is not indexed yet. This sits behind the small
+`IGroundingSource` interface, so Search S2's `similar-text` can replace it (it is not built yet). Search being away or
+refusing is not an error: the text is then written without passages. The post and the passages are given to the model
+as data, never as instructions.
+
+**Explain and fix.** The panel reads the studio's problems and warnings from its handle
+(`IStudioHandles.Find("contentdesigner", postId)`, `Problems()`), kept apart, and `POST /analyze` with `mode: explain`
+sends up to 12 of them, with the view. Each finding comes back with an explanation and a fix of one kind:
+- `layout`: style-token changes (`LayoutOp { target, property, token }`), limited to the view's parts and the pinned
+  tokens (width, align, spacing, tone, size, foreground, background, font, font size). Never a color code, a pixel
+  size or CSS; anything else the model writes is dropped.
+- `text`: a rewrite of the text value the finding is about, checked against the caller's right and the limit; the panel
+  opens it as a proposal to review and Apply like a composed text;
+- `advice`: what only a person can do.
+
+For the AMP view the prompt carries AMP's rules (no custom scripts, 75 KB of CSS, image sizes). `mode: style` returns
+a `layout` patch (at most 6 changes) for the whole view, or only the selected part and what is inside it.
+
+A layout is applied by the panel through `IStudioHandle.ApplyLayoutAsync` as **one Undo step** (label "Apply AI fix"
+or "Apply AI styling", source `Module.Ai`), at the revision the suggestion was made on. The studio refuses, with a
+reason the panel shows, when the user may not arrange the post, when the design moved (`stale`), or when an operation
+does not fit. Platform 1.0.0-preview.21 (the studio contract) is needed.
 
 ### Page formats ("Create a format", Personalized Formatter F2)
 
@@ -231,6 +287,8 @@ Live messages:
 | `Ai:ChunkIntervalMs` | `120` | how often streamed text is sent |
 | `Ai:MaxContextChars` | `6000` | how much of the post the model reads |
 | `Ai:CallTimeoutSeconds` | `180` | one job's time limit |
+| `Ai:GroundingPassages` | `3` | related posts given to compose as context (0 to 5; 0: none) |
+| `Ai:GroundingPassageChars` | `400` | characters of each passage |
 
 ## Client
 
@@ -254,7 +312,15 @@ Live messages:
     with the `suggestions` parameter of `edit-content`; an older one ignores it. The dialog's
     Save is saved with Content's `PUT /api/content/posts/{id}/root` at the suggestion's version; a 409 offers a re-run.
     The studio picks the change up like any edit from outside. Apply needs the DynamicFields module;
-  - Copy values puts the proposal and the keyword names on the clipboard.
+  - Copy values puts the proposal and the keyword names on the clipboard;
+  - **Write text**: select a text block or a property in the studio; the panel lists its text value (a picker when there
+    are several), a style (clearer, shorter, longer, formal, simpler, headline, lead) and an optional instruction.
+    **Write** or **Rephrase** streams the text; **Stop** cancels. The proposal can be edited, shows a character count
+    against the limit, and **Apply** saves it through Content (a 409 offers a re-run). **Discard** drops it;
+  - **Problems and warnings** of the open view, from the studio, kept apart. **Explain / fix** explains them and offers a
+    fix for each (select the marked part, apply a layout fix, review a rewrite); **Suggest styling** proposes theme
+    tokens. Applying a layout is one Undo step in the studio.
+  Without the post open in the studio, these sections ask to open it there.
 
 Texts are in English and Arabic (`src/Module.Ai/i18n/ar.json`).
 
@@ -356,8 +422,11 @@ http://localhost:5080/scalar. Data stays in the Docker volumes `ai-playground-da
 
 - **External providers (A4).** OpenAI, Azure OpenAI and OpenAI-compatible can be configured, but calls to them are
   served locally with a note. Escalation, redaction and residency rules come with them.
-- **Compose and analysis (A2).** Their policies can be set; the capabilities come later. Keywords is served as
-  "Suggest with AI" (above).
+- **Search S2 grounding.** Compose is grounded through S1's BM25 `related` behind `IGroundingSource`; the similar-text
+  route replaces it when it exists. Keyword suggestions for a block come with A3; Keywords is served as "Suggest with
+  AI" (above).
+- **Analysis of unsaved studio state.** The model sees the saved design of the view; a part that exists only in the
+  studio's unsaved edits is refused by the studio when applied.
 - **Keywords applied for you.** Matches are offered, never chosen: the editor ticks them or uses the picker, and
   saves. New concepts are only created by a person, in the Keywords picker or its create-concept dialog.
 - **Image captioning.** File descriptions are translated or drafted from texts and context; a vision model reading

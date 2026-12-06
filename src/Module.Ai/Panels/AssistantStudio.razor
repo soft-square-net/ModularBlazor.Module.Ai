@@ -1,0 +1,754 @@
+@inherits AiPageBase
+@implements IAsyncDisposable
+@using Microsoft.AspNetCore.Components.Authorization
+@using soft.square.net.ModularBlazor.Abstractions.Live
+@using soft.square.net.ModularBlazor.Abstractions.Shell
+@inject AuthenticationStateProvider Auth
+@inject ILiveChannel Live
+@inject IStudioHandles Studios
+
+@*
+  The studio half of the assistant panel (A2): write or rewrite the selected text, and explain / fix what the studio reports.
+
+  Compose / rephrase: the selected part (prop:{key} or content:{id}) names the text value (GET /compose/values; a picker when
+  there is more than one). POST /compose starts a job; the text streams in over the live hub (ai.chunk { jobId, seq, text } on
+  the user's topic), a missed chunk or a reconnect catches up from GET /jobs/{id}?after=seq, polling covers a closed channel.
+  The result (GET /jobs/{id}/result, never sent over the hub) is a text proposal the editor may edit; nothing is saved until
+  Apply, which saves through Content as the editor (POST /compose/apply; 409: the text moved, run it again).
+
+  Analysis: the problems and warnings come from the studio's handle (kept apart; "Select" shows the marked part).
+  POST /analyze explains them, with a fix per finding: a layout fix goes through IStudioHandle.ApplyLayoutAsync as one Undo
+  step (refused when the user may not arrange the post, or the design moved since); a text fix is a rewrite saved like
+  compose. "Suggest styling" proposes theme-token changes (pinned tokens only) for the view or the selected part.
+  Keywords, files, categories and lookup values are never written by the model.
+*@
+
+<div class="ai-studio">
+  @if (_handle is null)
+  {
+    <p class="ai-small ai-muted">@L["Open the post in the Content Designer to write text and fix layout with the assistant."]</p>
+  }
+  else
+  {
+    <h4 class="ai-h">@L["Write text"]</h4>
+    @if (!IsTextPart(_handle.Selection))
+    {
+      <p class="ai-small ai-muted">@L["Select a text block or a property in the studio to write or rephrase its text."]</p>
+    }
+    else if (_values is null)
+    {
+      <p class="ai-small ai-muted">@L["Loading..."]</p>
+    }
+    else if (_values.Count == 0)
+    {
+      <p class="ai-small ai-muted">@(_valuesError ?? L["The assistant cannot write this part."].Value)</p>
+    }
+    else
+    {
+      var value = Value!;
+      @if (_values.Count > 1)
+      {
+        <label class="ai-small">@L["Value"]
+          <select class="ai-input" @bind="_valueKey" @bind:after="ResetCompose" disabled="@ComposeRunning">
+            @foreach (var v in _values)
+            {
+              <option value="@v.Key">@v.Label</option>
+            }
+          </select>
+        </label>
+      }
+      else
+      {
+        <p class="ai-small ai-muted">@value.Label</p>
+      }
+      <div class="ai-row-actions">
+        <label class="ai-small">@L["Style"]
+          <select class="ai-input" @bind="_style" disabled="@ComposeRunning">
+            <option value="">@L["Default"]</option>
+            @foreach (var s in Styles)
+            {
+              <option value="@s">@L[StyleLabel(s)]</option>
+            }
+          </select>
+        </label>
+      </div>
+      <input class="ai-input" type="text" maxlength="400" dir="auto" placeholder="@L["Optional: what to say or change"]"
+             @bind="_instruction" @bind:event="oninput" disabled="@ComposeRunning" />
+      <div class="ai-row-actions">
+        @if (ComposeRunning)
+        {
+          <button type="button" class="mud-button-root mud-button-outlined mud-button-error mud-button-small" @onclick="CancelAsync">@L["Stop"]</button>
+        }
+        else
+        {
+          <button type="button" class="mud-button-root mud-button-filled mud-button-primary mud-button-small" disabled="@Busy" @onclick='() => StartComposeAsync("compose")'>@L["Write"]</button>
+          <button type="button" class="mud-button-root mud-button-outlined mud-button-primary mud-button-small" disabled="@(Busy || value.Empty)"
+                  title="@(value.Empty ? L["There is no text to rephrase yet."].Value : null)" @onclick='() => StartComposeAsync("rephrase")'>@L["Rephrase"]</button>
+        }
+      </div>
+      @if (value.RichText)
+      {
+        <p class="ai-small ai-muted">@(value.Level == "full" ? L["Rich text: full formatting."] : value.Level == "basic" ? L["Rich text: basic formatting (bold, italic, underline, line breaks)."] : L["You may not change rich text here."])</p>
+      }
+    }
+
+    @if (Error is not null)
+    {
+      <p class="ai-error ai-small" role="alert">@Error</p>
+    }
+
+    @if (_job is not null)
+    {
+      <p class="ai-small ai-muted" role="status">
+        @StatusText
+        @if (_job.Note is { } note)
+        {
+          <span> · @L["Served locally: {0}", note]</span>
+        }
+      </p>
+    }
+    @if (ComposeRunning && _text.Length > 0)
+    {
+      <pre class="ai-stream" dir="auto" aria-live="polite">@_text</pre>
+    }
+
+    @if (_proposal is { } proposal)
+    {
+      <div class="ai-diff">
+        @if (proposal.Current.Length > 0)
+        {
+          <div class="ai-diff-old" dir="auto"><span class="ai-sr">@L["Current:"] </span>@Show(proposal)</div>
+        }
+        <label class="ai-small ai-muted">@(proposal.RichText ? L["Proposed (HTML you may edit)"] : L["Proposed (you may edit)"])
+          <textarea class="ai-input ai-diff-new" dir="auto" rows="6" @bind="_edited" @bind:event="oninput"></textarea>
+        </label>
+        @if (proposal.MaxLength is { } max)
+        {
+          <p class="ai-small @(Over(proposal) ? "ai-error" : "ai-muted")">@L["{0} of {1} characters", PlainLength(_edited, proposal.RichText), max]</p>
+        }
+      </div>
+      @if (_stale)
+      {
+        <p class="ai-error ai-small" role="alert">
+          @L["The text changed after this suggestion was made."]
+          <button type="button" class="mud-button-root mud-button-text mud-button-primary mud-button-small" disabled="@Busy" @onclick="() => StartComposeAsync(_proposalMode)">@L["Run it again"]</button>
+        </p>
+      }
+      <div class="ai-row-actions">
+        <button type="button" class="mud-button-root mud-button-filled mud-button-primary mud-button-small" disabled="@(Busy || _stale || Over(proposal) || string.IsNullOrWhiteSpace(_edited))"
+                @onclick="ApplyTextAsync">@L["Apply"]</button>
+        <button type="button" class="mud-button-root mud-button-text mud-button-primary mud-button-small" @onclick="DiscardText">@L["Discard"]</button>
+      </div>
+      <p class="ai-small ai-muted">@(_applied ? L["Saved to the post."] : L["Nothing is saved until you apply it."])</p>
+    }
+    @foreach (var issue in _issues)
+    {
+      <p class="ai-small ai-error" role="alert">@issue.Message</p>
+    }
+
+    <h4 class="ai-h">@L["Problems and warnings"]</h4>
+    var problems = _handle.Problems().Where(p => p.Severity == StudioProblemSeverity.Problem).ToList();
+    var warnings = _handle.Problems().Where(p => p.Severity == StudioProblemSeverity.Warning).ToList();
+    @if (problems.Count == 0 && warnings.Count == 0)
+    {
+      <p class="ai-small ai-muted">@L["The studio reports nothing for the {0} view.", _handle.View]</p>
+    }
+    else
+    {
+      @Group(L["Problems"], problems, "ai-error")
+      @Group(L["Warnings"], warnings, "ai-muted")
+    }
+    <div class="ai-row-actions">
+      <button type="button" class="mud-button-root mud-button-filled mud-button-primary mud-button-small"
+              disabled="@(Busy || AnalyzeRunning || (problems.Count + warnings.Count) == 0)" @onclick='() => StartAnalyzeAsync("explain")'>@L["Explain / fix"]</button>
+      <button type="button" class="mud-button-root mud-button-outlined mud-button-primary mud-button-small"
+              disabled="@(Busy || AnalyzeRunning)" @onclick='() => StartAnalyzeAsync("style")'>@L["Suggest styling"]</button>
+      @if (AnalyzeRunning)
+      {
+        <button type="button" class="mud-button-root mud-button-outlined mud-button-error mud-button-small" @onclick="CancelAsync">@L["Stop"]</button>
+      }
+    </div>
+
+    @if (_analysis is { } analysis)
+    {
+      <ul class="ai-issues">
+        @for (var i = 0; i < analysis.Findings.Count; i++)
+        {
+          var finding = analysis.Findings[i];
+          var index = i;
+          <li class="ai-finding">
+            <div class="ai-small @(finding.Severity == "problem" ? "ai-error" : "ai-muted")" dir="auto">@finding.Message</div>
+            @if (finding.Explanation is { Length: > 0 } why)
+            {
+              <div class="ai-small" dir="auto">@why</div>
+            }
+            @if (finding.PartId is { Length: > 0 } part)
+            {
+              <button type="button" class="mud-button-root mud-button-text mud-button-primary mud-button-small" @onclick="() => _handle.Select(part)">@L["Select"]</button>
+            }
+            @if (finding.Fix is { } fix)
+            {
+              @switch (fix.Kind)
+              {
+                case "layout" when fix.Layout is { Ops.Count: > 0 } layout:
+                  <ul class="ai-small ai-muted">
+                    @foreach (var op in layout.Ops)
+                    {
+                      <li>@op.Target: @op.Property = @op.Token</li>
+                    }
+                  </ul>
+                  <button type="button" class="mud-button-root mud-button-filled mud-button-primary mud-button-small" disabled="@(Busy || _applied_.Contains(index))"
+                          @onclick='() => ApplyLayoutAsync(layout, L["Apply AI fix"].Value, index)'>@L["Apply fix"]</button>
+                  break;
+                case "text" when fix.Text is { } text:
+                  <div class="ai-diff-new ai-small" dir="auto">@text.Text</div>
+                  <button type="button" class="mud-button-root mud-button-filled mud-button-primary mud-button-small" disabled="@(Busy || _applied_.Contains(index))"
+                          @onclick="() => UseTextFix(text, index)">@L["Review rewrite"]</button>
+                  break;
+                case "advice" when fix.Advice is { Length: > 0 } advice:
+                  <div class="ai-small ai-muted" dir="auto">@advice</div>
+                  break;
+              }
+            }
+          </li>
+        }
+      </ul>
+    }
+    @if (_layout is { Ops.Count: > 0 } suggestion)
+    {
+      <div class="ai-diff">
+        @if (_layoutWhy is { Length: > 0 } rationale)
+        {
+          <p class="ai-small" dir="auto">@rationale</p>
+        }
+        <ul class="ai-small ai-muted">
+          @foreach (var op in suggestion.Ops)
+          {
+            <li>@op.Target: @op.Property = @op.Token</li>
+          }
+        </ul>
+        <div class="ai-row-actions">
+          <button type="button" class="mud-button-root mud-button-filled mud-button-primary mud-button-small" disabled="@(Busy || _applied_.Contains(-1))"
+                  @onclick='() => ApplyLayoutAsync(suggestion, L["Apply AI styling"].Value, -1)'>@L["Apply"]</button>
+          <button type="button" class="mud-button-root mud-button-text mud-button-primary mud-button-small" @onclick="() => _layout = null">@L["Discard"]</button>
+        </div>
+        <p class="ai-small ai-muted">@L["Applying is one step you can undo in the studio."]</p>
+      </div>
+    }
+    @if (_layoutMessage is not null)
+    {
+      <p class="ai-small @(_layoutRefused ? "ai-error" : "ai-muted")" role="status">@_layoutMessage</p>
+    }
+  }
+</div>
+
+@code {
+  /// <summary>The post open in the studio.</summary>
+  [Parameter] public int? PostId { get; set; }
+
+  /// <summary>The post's language ("ar", "en"): compose writes in it, analysis answers in it.</summary>
+  [Parameter] public string Culture { get; set; } = "ar";
+
+  private static readonly string[] Styles = ["clearer", "shorter", "longer", "formal", "simpler", "headline", "lead"];
+  private static readonly TimeSpan PollEvery = TimeSpan.FromSeconds(2);
+
+  private IStudioHandle? _handle;
+  private int? _boundPost;
+  private string? _loadedPart;
+  private IReadOnlyList<ComposeValueInfo>? _values;
+  private string? _valuesError;
+  private string _valueKey = "";
+  private string _style = "";
+  private string _instruction = "";
+
+  private IAsyncDisposable? _subscription;
+  private JobState? _job;
+  private System.Text.StringBuilder _text = new();
+  private CancellationTokenSource? _poll;
+  private bool _disposed;
+
+  private TextPatch? _proposal;
+  private string _proposalMode = "compose";
+  private int _proposalVersion;
+  private string _edited = "";
+  private bool _stale;
+  private bool _applied;
+  private IReadOnlyList<AiIssue> _issues = [];
+
+  private AnalysisPatch? _analysis;
+  private LayoutPatch? _layout;
+  private string? _layoutWhy;
+  private long _layoutRevision;
+  private string? _layoutMessage;
+  private bool _layoutRefused;
+  private readonly HashSet<int> _applied_ = [];
+
+  private ComposeValueInfo? Value => _values?.FirstOrDefault(v => v.Key == _valueKey) ?? _values?.FirstOrDefault();
+  private bool ComposeRunning => _job is { Finished: false, Kind: "compose" };
+  private bool AnalyzeRunning => _job is { Finished: false, Kind: "analyze" };
+
+  private string StatusText => _job switch
+  {
+    { Finished: false, Chunks: 0 } => L["Waiting for the model ({0})...", _job.ServedBy],
+    { Finished: false } => L["Writing ({0})...", _job.ServedBy],
+    { Status: "done" } => L["Proposal from {0}.", _job.ServedBy],
+    { Status: "cancelled" } => L["Stopped."],
+    _ => L["The assistant failed."]
+  };
+
+  protected override void OnInitialized() => Studios.Changed += OnStudiosChanged;
+
+  protected override async Task OnParametersSetAsync()
+  {
+    if (_boundPost != PostId)
+    {
+      _boundPost = PostId;
+      Unbind();
+      StopJob(cancelOnServer: true);
+      Reset();
+      if (PostId is { } id && Studios.Find("contentdesigner", id.ToString()) is { } handle) Bind(handle);
+    }
+    await LoadValuesAsync();
+  }
+
+  private void OnStudiosChanged() => _ = InvokeAsync(async () =>
+  {
+    if (PostId is not { } id) return;
+    var found = Studios.Find("contentdesigner", id.ToString());
+    if (!ReferenceEquals(found, _handle))
+    {
+      Unbind();
+      if (found is not null) Bind(found);
+      await LoadValuesAsync();
+      StateHasChanged();
+    }
+  });
+
+  private void Bind(IStudioHandle handle)
+  {
+    _handle = handle;
+    handle.Changed += OnHandleChanged;
+  }
+
+  private void Unbind()
+  {
+    if (_handle is not null) _handle.Changed -= OnHandleChanged;
+    _handle = null;
+  }
+
+  private void OnHandleChanged() => _ = InvokeAsync(async () =>
+  {
+    await LoadValuesAsync();
+    StateHasChanged();
+  });
+
+  private void Reset()
+  {
+    _values = null;
+    _loadedPart = null;
+    _valuesError = null;
+    _proposal = null;
+    _analysis = null;
+    _layout = null;
+    _layoutMessage = null;
+    _issues = [];
+    _applied_.Clear();
+    _text = new();
+    Error = null;
+  }
+
+  private static bool IsTextPart(string? part) => part is not null && (part.StartsWith("prop:", StringComparison.Ordinal) || part.StartsWith("content:", StringComparison.Ordinal));
+
+  /// <summary>Reads the text values of the selected part (when the selection moved).</summary>
+  private async Task LoadValuesAsync()
+  {
+    var part = _handle?.Selection;
+    if (PostId is not { } postId || !IsTextPart(part)) { _values = null; _loadedPart = null; return; }
+    if (part == _loadedPart) return;
+    _loadedPart = part;
+    _values = null;
+    _valuesError = null;
+    if (!ComposeRunning) { _proposal = null; _issues = []; }
+    try
+    {
+      _values = await Api.ComposeValuesAsync(postId, part);
+      _valueKey = _values.FirstOrDefault()?.Key ?? "";
+    }
+    catch (Exception ex) when (!_disposed)
+    {
+      _values = [];
+      _valuesError = Describe(ex);
+    }
+  }
+
+  private void ResetCompose()
+  {
+    _proposal = null;
+    _issues = [];
+  }
+
+  private async Task StartComposeAsync(string mode)
+  {
+    if (PostId is not { } postId || _handle?.Selection is not { } part || Value is not { } value) return;
+    _proposal = null;
+    _issues = [];
+    _stale = false;
+    _applied = false;
+    _text = new();
+    _proposalMode = mode;
+    await EnsureSubscribedAsync();
+    await RunAsync(async () =>
+    {
+      var started = await Api.ComposeAsync(new ComposeRequest
+      {
+        PostId = postId,
+        Part = part,
+        Key = value.Key,
+        Mode = mode,
+        Culture = Culture,
+        Style = string.IsNullOrEmpty(_style) ? null : _style,
+        Instruction = string.IsNullOrWhiteSpace(_instruction) ? null : _instruction.Trim()
+      });
+      _job = new JobState(started.JobId, "compose", postId, started.ServedBy, started.Note, _handle?.Revision ?? 0);
+    }, toast: false);
+    if (_job is { Finished: false }) StartPolling(_job);
+  }
+
+  private async Task StartAnalyzeAsync(string mode)
+  {
+    if (PostId is not { } postId || _handle is not { } handle) return;
+    _analysis = null;
+    _layout = null;
+    _layoutMessage = null;
+    _applied_.Clear();
+    _text = new();
+    _issues = [];
+    var selection = handle.Selection;
+    // The handle's problems of the view, as the studio holds them now (the selection narrows nothing: "Explain" is about all).
+    var problems = handle.Problems().Select(p => new AnalysisProblem
+    {
+      Code = p.Code,
+      Message = p.Message,
+      Severity = p.Severity == StudioProblemSeverity.Problem ? "problem" : "warning",
+      PartId = p.PartId,
+      Path = p.Path,
+      Source = p.Source
+    }).ToList();
+    await EnsureSubscribedAsync();
+    await RunAsync(async () =>
+    {
+      var started = await Api.AnalyzeAsync(new AnalyzeRequest
+      {
+        PostId = postId,
+        View = handle.View,
+        Culture = Culture,
+        Mode = mode,
+        Selection = mode == "style" ? selection : null,
+        Problems = mode == "explain" ? problems : null
+      });
+      _job = new JobState(started.JobId, "analyze", postId, started.ServedBy, started.Note, handle.Revision) { Mode = mode };
+    }, toast: false);
+    if (_job is { Finished: false }) StartPolling(_job);
+  }
+
+  private async Task EnsureSubscribedAsync()
+  {
+    if (_subscription is not null) return;
+    var user = (await Auth.GetAuthenticationStateAsync()).User.FindFirst("sub")?.Value;
+    if (user is null) return; // signed out: the job is followed by polling
+    try
+    {
+      _subscription = await Live.SubscribeAsync($"user:{user}", OnMessageAsync, options: new LiveSubscribeOptions
+      {
+        OnResync = _ => _job is { Finished: false } job ? CatchUpAsync(job) : Task.CompletedTask
+      });
+    }
+    catch (LiveSubscriptionException)
+    {
+      // Refused: polling covers it.
+    }
+  }
+
+  private async Task OnMessageAsync(LiveMessage message)
+  {
+    if (_job is not { Finished: false } job) return;
+    var payload = message.Read<JobMessage>();
+    if (payload?.JobId != job.Id) return;
+
+    switch (message.Type)
+    {
+      case "ai.chunk" when payload.Seq is { } seq && payload.Text is { } text:
+        if (seq <= job.Chunks) return;
+        if (seq > job.Chunks + 1) { await CatchUpAsync(job); return; }
+        Append(job, seq, text);
+        break;
+      case "ai.done":
+        await FinishAsync(job, payload.Status ?? "done", null);
+        break;
+      case "ai.failed":
+        await FinishAsync(job, "failed", payload.Error);
+        break;
+    }
+
+    await InvokeAsync(StateHasChanged);
+  }
+
+  private async Task CatchUpAsync(JobState job)
+  {
+    try
+    {
+      var view = await Api.GetJobAsync(job.Id, job.Chunks);
+      if (!ReferenceEquals(_job, job) || job.Finished) return;
+      var seq = job.Chunks;
+      foreach (var chunk in view.Chunks) Append(job, ++seq, chunk);
+      if (view.Status is "done" or "failed" or "cancelled") await FinishAsync(job, view.Status, view.Error);
+    }
+    catch (AiApiException missing) when (missing.StatusCode == 404)
+    {
+      await FinishAsync(job, "failed", L["The job has expired."]);
+    }
+    catch (Exception) when (!_disposed)
+    {
+      // The next message, poll or resync tries again.
+    }
+
+    await InvokeAsync(StateHasChanged);
+  }
+
+  private void Append(JobState job, int seq, string text)
+  {
+    job.Chunks = seq;
+    // An analysis answers in JSON: shown as a status only, not as text.
+    if (job.Kind == "compose") _text.Append(text);
+  }
+
+  private async Task FinishAsync(JobState job, string status, string? error)
+  {
+    if (job.Finished) return;
+    job.Finished = true;
+    job.Status = status;
+    _poll?.Cancel();
+    if (status == "failed") Error = error ?? L["The assistant failed."];
+    if (status != "done") return;
+    try
+    {
+      var result = await Api.GetJobResultAsync(job.Id);
+      _issues = result.Issues.ToList();
+      if (job.Kind == "compose")
+      {
+        if (result.Patches.FirstOrDefault(p => p.Text is not null) is { Text: { } text } patch)
+        {
+          _proposal = text;
+          _proposalVersion = patch.BaseVersion;
+          _edited = text.Text;
+        }
+      }
+      else if (job.Mode == "style")
+      {
+        var layout = result.Patches.FirstOrDefault(p => p.Layout is not null);
+        _layout = layout?.Layout;
+        _layoutWhy = layout?.Rationale;
+        _layoutRevision = job.Revision;
+      }
+      else
+      {
+        _analysis = result.Patches.FirstOrDefault(p => p.Analysis is not null)?.Analysis;
+        _layoutRevision = job.Revision;
+      }
+    }
+    catch (Exception ex) when (!_disposed)
+    {
+      Error = Describe(ex);
+    }
+  }
+
+  private void StartPolling(JobState job)
+  {
+    _poll?.Cancel();
+    _poll = new CancellationTokenSource();
+    _ = PollAsync(job, _poll.Token);
+  }
+
+  private async Task PollAsync(JobState job, CancellationToken ct)
+  {
+    try
+    {
+      using var timer = new PeriodicTimer(PollEvery);
+      while (await timer.WaitForNextTickAsync(ct) && !job.Finished)
+        if (_subscription is null || Live.State != LiveState.Connected)
+          await InvokeAsync(() => CatchUpAsync(job));
+    }
+    catch (OperationCanceledException)
+    {
+      // The job finished, or the panel closed.
+    }
+  }
+
+  private async Task CancelAsync()
+  {
+    if (_job is not { Finished: false } job) return;
+    await RunAsync(() => Api.CancelJobAsync(job.Id), toast: false);
+    await FinishAsync(job, "cancelled", null);
+  }
+
+  private void StopJob(bool cancelOnServer)
+  {
+    _poll?.Cancel();
+    if (cancelOnServer && _job is { Finished: false } job)
+    {
+      job.Finished = true;
+      _ = Api.CancelJobAsync(job.Id).ContinueWith(_ => { });
+    }
+    _job = null;
+  }
+
+  /// <summary>Saves the (possibly edited) text through Content as the editor.</summary>
+  private async Task ApplyTextAsync()
+  {
+    if (PostId is not { } postId || _proposal is not { } proposal) return;
+    await RunAsync(async () =>
+    {
+      try
+      {
+        var saved = await Api.ApplyComposeAsync(new ComposeApplyRequest
+        {
+          PostId = postId,
+          Part = proposal.Part,
+          Key = proposal.Key,
+          Text = _edited,
+          BaseVersion = _proposalVersion
+        });
+        _applied = true;
+        _edited = saved.Text;
+        await MudTail.ToastAsync(saved.Cleaned ? L["Saved. Formatting your rights do not allow was removed."] : L["Saved."], "success");
+        await _handle!.CheckAsync();
+        _loadedPart = null; // the value's version moved: read it again
+        await LoadValuesAsync();
+      }
+      catch (AiApiException conflict) when (conflict.StatusCode == 409)
+      {
+        _stale = true;
+      }
+    });
+  }
+
+  private void DiscardText()
+  {
+    _proposal = null;
+    _issues = [];
+  }
+
+  /// <summary>A text fix of a finding: shown as a proposal for the editor to review and apply like a composed text.</summary>
+  private async Task UseTextFix(TextPatch fix, int index)
+  {
+    if (PostId is not { } postId) return;
+    // The version the value has now (the analysis was made on the post's version, not the value's).
+    try
+    {
+      var current = (await Api.ComposeValuesAsync(postId, fix.Part)).FirstOrDefault(v => v.Key == fix.Key);
+      if (current is null) { Error = L["The assistant cannot write this part."]; return; }
+      _proposal = fix;
+      _proposalVersion = current.BaseVersion;
+      _edited = fix.Text;
+      _stale = false;
+      _applied = false;
+      _proposalMode = fix.Mode;
+      _applied_.Add(index);
+      _handle?.Select(fix.Part);
+    }
+    catch (Exception ex) when (!_disposed)
+    {
+      Error = Describe(ex);
+    }
+  }
+
+  /// <summary>Applies a layout patch through the studio: one Undo step; refused with a reason when it may not or cannot.</summary>
+  private async Task ApplyLayoutAsync(LayoutPatch patch, string label, int index)
+  {
+    if (_handle is not { } handle) return;
+    // Pinned tokens only, never a raw value: the studio refuses anything else too.
+    var ops = patch.Ops.Select(o => StudioLayoutOp.Token(o.Target, o.Property, o.Token)).ToList();
+    try
+    {
+      var result = await handle.ApplyLayoutAsync(patch.View, ops, new StudioLayoutOptions { Label = label, Source = "Module.Ai", BaseRevision = _layoutRevision });
+      _layoutRefused = !result.Applied;
+      _layoutMessage = result.Applied
+        ? L["Applied. Undo it in the studio."]
+        : result.Code == StudioLayoutRefusals.Stale ? L["The design changed after this suggestion was made: ask again."] : result.Reason ?? L["The studio refused the change."];
+      if (result.Applied)
+      {
+        _applied_.Add(index);
+        _layoutRevision = result.Revision;
+      }
+    }
+    finally
+    {
+      StateHasChanged();
+    }
+  }
+
+  private RenderFragment Group(string title, List<StudioProblem> items, string css) => builder =>
+  {
+    if (items.Count == 0) return;
+    var seq = 0;
+    builder.OpenElement(seq++, "div");
+    builder.AddAttribute(seq++, "class", "ai-small ai-muted");
+    builder.AddContent(seq++, $"{title} ({items.Count})");
+    builder.CloseElement();
+    builder.OpenElement(seq++, "ul");
+    builder.AddAttribute(seq++, "class", "ai-issues");
+    foreach (var problem in items)
+    {
+      builder.OpenElement(seq++, "li");
+      builder.AddAttribute(seq++, "class", $"ai-small {css}");
+      builder.AddAttribute(seq++, "dir", "auto");
+      builder.AddContent(seq++, problem.Message);
+      builder.CloseElement();
+    }
+    builder.CloseElement();
+  };
+
+  private static string StyleLabel(string style) => style switch
+  {
+    "clearer" => "Clearer",
+    "shorter" => "Shorter",
+    "longer" => "Longer",
+    "formal" => "More formal",
+    "simpler" => "Simpler",
+    "headline" => "As a headline",
+    "lead" => "As a lead",
+    _ => style
+  };
+
+  private static string Show(TextPatch text) => text.Current;
+
+  private bool Over(TextPatch text) => text.MaxLength is { } max && PlainLength(_edited, text.RichText) > max;
+
+  private static int PlainLength(string value, bool rich) =>
+    rich ? System.Net.WebUtility.HtmlDecode(System.Text.RegularExpressions.Regex.Replace(value, "<[^>]*>", "")).Trim().Length : value.Length;
+
+  public async ValueTask DisposeAsync()
+  {
+    _disposed = true;
+    Studios.Changed -= OnStudiosChanged;
+    Unbind();
+    StopJob(cancelOnServer: true);
+    if (_subscription is not null) await _subscription.DisposeAsync();
+  }
+
+  private sealed record JobMessage(string? JobId, int? Seq, string? Text, string? Status, string? Error);
+
+  private sealed class JobState(string id, string kind, int postId, string servedBy, string? note, long revision)
+  {
+    public string Id { get; } = id;
+    public string Kind { get; } = kind;
+    public int PostId { get; } = postId;
+    public string ServedBy { get; } = servedBy;
+    public string? Note { get; } = note;
+    public long Revision { get; } = revision;
+    public string? Mode { get; set; }
+    public int Chunks { get; set; }
+    public bool Finished { get; set; }
+    public string Status { get; set; } = "running";
+  }
+}

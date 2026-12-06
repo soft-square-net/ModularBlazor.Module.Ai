@@ -36,7 +36,9 @@ public sealed class AiModule : IRuntimeModule
             ["Ai:ChunkIntervalMs"] = "120",
             ["Ai:MaxQueuedJobs"] = "50",
             ["Ai:MaxContextChars"] = "6000",
-            ["Ai:CallTimeoutSeconds"] = "180"
+            ["Ai:CallTimeoutSeconds"] = "180",
+            ["Ai:GroundingPassages"] = "3",
+            ["Ai:GroundingPassageChars"] = "400"
         },
         Permissions = AiPermissions.All,
         // "Suggest with AI" in Module.Seo's keyword suggestions: on request only; it checks ai.use itself.

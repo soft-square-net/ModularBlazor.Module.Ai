@@ -1,6 +1,6 @@
 # Evals
 
-Two suites, chosen with `--suite`: `seo` (the default) and `formats`.
+Four suites, chosen with `--suite`: `seo` (the default), `formats`, `compose` and `analyze`.
 
 ## SEO
 
@@ -97,3 +97,34 @@ rate). Each tree and its scores go to `eval/results/formats-{model}-{time}.jsonl
 `valid` must be 100%: an invalid tree is never saved, so a miss is a format the editor does not get. `model` shows how
 much the model itself gets right; `new` that it does not just copy the example.
 
+
+## Compose and rephrase (`--suite compose`)
+
+Runs the module's `ComposeCapability` (the same prompt, reasoning filter and cleaning as in production) on the SEO
+posts above, twice each and in both languages: **compose** writes the description from nothing (plain text, at most
+300 characters), **rephrase** rewrites the reference description in a shorter style. Search is not used.
+
+```powershell
+dotnet run -c Release --project eval/Ai.Eval -- --suite compose --model qwen3:4b --limit 6
+```
+
+| Column | Meaning |
+|---|---|
+| ok | a text came back with no issue raised |
+| lang | the text is in the post's language (Arabic script for `ar`, Latin only for `en`) |
+| clean | no reasoning block, markup, code fence, markdown bold or surrounding quotes |
+| fits | at most 300 characters |
+| changed | (rephrase) the text differs from the one it was given |
+| first p50/p95 | seconds until the first text reached the job's output (the plan wants under about 1.5 s) |
+| total p95 | seconds for the whole run |
+
+Each text and score goes to `eval/results/compose-{model}-{time}.jsonl`. `--min-schema` applies to the `ok` rate.
+
+## Analysis (`--suite analyze`)
+
+A smoke run of `AnalyzeCapability` on two posts per language, with an invented view of three parts: `explain` on two
+studio findings (contrast, a long description) and `style`. It passes when every finding has an explanation and `style`
+returns layout changes, and prints the explanations and the fixes (pinned tokens only) for a person to judge. Set
+`ANALYZE_EVAL_RAW=1` to see the model's raw answer. With qwen3:4b the explanations are good in both languages; the model
+often offers no layout fix for a contrast finding (it answers `layout` with no changes), which the panel shows as an
+explanation only.

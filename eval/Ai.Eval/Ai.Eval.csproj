@@ -10,11 +10,12 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
-    <ModularBlazorPlatformVersion Condition="'$(ModularBlazorPlatformVersion)' == ''">1.0.0-preview.20</ModularBlazorPlatformVersion>
+    <ModularBlazorPlatformVersion Condition="'$(ModularBlazorPlatformVersion)' == ''">1.0.0-preview.21</ModularBlazorPlatformVersion>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\WebApi.Modules.Ai.UseCases\WebApi.Modules.Ai.UseCases.csproj" />
+    <Compile Include="..\..\src\WebApi.Modules.Ai.Infrastructure\Providers\NoThinkChatClient.cs" Link="NoThinkChatClient.cs" />
     <PackageReference Include="OllamaSharp" Version="$(OllamaSharpVersion)" />
     <!-- Host-shared at run time in the platform; a console has no host, so it brings them itself (as the tests do). -->
     <PackageReference Include="soft.square.net.WebApi.Contracts" Version="$(ModularBlazorPlatformVersion)" />

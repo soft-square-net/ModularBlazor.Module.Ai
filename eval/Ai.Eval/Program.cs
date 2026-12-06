@@ -10,8 +10,8 @@
 // Writes every answer and score to eval/results/{model}-{time}.jsonl and prints the summary per language.
 //
 //   dotnet run -c Release --project eval/Ai.Eval -- --model qwen3:14b [--endpoint http://localhost:11434]
-//       [--culture ar|en] [--limit 10] [--min-schema 0.95] [--suite seo|formats]
-// --suite formats runs the format eval instead (FormatEval.cs).
+//       [--culture ar|en] [--limit 10] [--min-schema 0.95] [--suite seo|formats|compose|analyze]
+// --suite formats runs the format eval instead (FormatEval.cs); --suite compose the compose and rephrase eval (ComposeEval.cs).
 // Exit code 1 when the schema pass rate is below --min-schema (default 0: report only).
 
 using System.Diagnostics;
@@ -30,6 +30,8 @@ CultureInfo.CurrentCulture = CultureInfo.InvariantCulture; // the report reads t
 var args_ = Args.Parse(args);
 var root = Repo.Root();
 if (args_.Suite == "formats") return await FormatEval.RunAsync(args_, root);
+if (args_.Suite == "compose") return await ComposeEval.RunAsync(args_, root);
+if (args_.Suite == "analyze") return await AnalyzeEval.RunAsync(args_, root);
 var posts = Directory.GetFiles(Path.Combine(root, "eval", "data"), "*.jsonl")
     .SelectMany(File.ReadAllLines)
     .Where(line => line.Trim().Length > 0)
