@@ -1,5 +1,8 @@
 using System.Text.Json;
 using soft.square.net.WebApi.Contracts.Tenancy;
+using soft.square.net.WebApi.Modules.Ai.Core;
+using soft.square.net.WebApi.Modules.Ai.Core.SettingsAggregate;
+using soft.square.net.WebApi.Modules.Ai.Core.UsageAggregate;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Routing;
 
 namespace soft.square.net.WebApi.Modules.Ai.UseCases.Jobs;
@@ -22,16 +25,38 @@ public sealed class JobStarter(AiRouter router, IAiJobStore jobs, IAiJobQueue qu
         return new JobStarted(job.Id, capability, job.Route.ServedBy, job.Route.Note);
     }
 
+    /// <summary>
+    /// A Deep review: the same job, served by the capability's external provider on purpose. Needs <c>ai.escalate</c>, a policy
+    /// that allows an external provider, the local-only lock off, a provider in an allowed region with a key, and budget left;
+    /// otherwise it is refused (403) and nothing is served locally instead: the editor asked for an external review, not a local one.
+    /// </summary>
+    public async Task<Result<JobStarted>> StartDeepReviewAsync(string capability, object request, CallerCredentials caller, CancellationToken ct)
+    {
+        var started = await StartJobAsync(capability, request, caller, ct, deepReview: true);
+        if (!started.IsSuccess) return started.FailAs<AiJob, JobStarted>();
+        var job = started.Value;
+        return new JobStarted(job.Id, capability, job.Route.ServedBy, job.Route.Note);
+    }
+
     /// <summary>The same, giving the job itself (for callers in process that wait for <see cref="AiJob.Finished"/>).</summary>
-    public async Task<Result<AiJob>> StartJobAsync(string capability, object request, CallerCredentials caller, CancellationToken ct)
+    public async Task<Result<AiJob>> StartJobAsync(string capability, object request, CallerCredentials caller, CancellationToken ct, bool deepReview = false)
     {
         if (access.UserId is not { Length: > 0 } userId) return Result<AiJob>.Unauthorized();
         if (tenant.TenantId is not { } tenantId) return Result<AiJob>.Forbidden("The assistant works inside a tenant.");
 
-        var route = await router.RouteAsync(capability, ct);
+        var mayEscalate = await access.HasPermissionAsync(AiPermissions.Escalate, ct);
+        Result<RouteDecision> route;
+        if (deepReview)
+        {
+            if (!mayEscalate) return Result<AiJob>.Forbidden("You may not ask for an external review: it needs the ai.escalate permission.");
+            route = await router.EscalationAsync(capability, ct);
+        }
+        else route = await router.RouteAsync(capability, ct);
         if (!route.IsSuccess) return route.FailAs<RouteDecision, AiJob>();
 
-        var job = new AiJob(Guid.NewGuid().ToString("N"), tenantId, userId, capability, route.Value, clock.GetUtcNow());
+        var escalates = !deepReview && mayEscalate && !route.Value.External && route.Value.PolicyMode == RoutingMode.LocalThenExternal;
+        var job = new AiJob(Guid.NewGuid().ToString("N"), tenantId, userId, capability, route.Value, clock.GetUtcNow(), escalates,
+            deepReview ? UsageTriggers.DeepReview : UsageTriggers.Route);
         var body = JsonSerializer.SerializeToElement(request, JsonSerializerOptions.Web);
         if (!queue.TryEnqueue(new AiJobWork(job, body, caller with { TenantId = tenantId })))
             return Result<AiJob>.Unavailable("The assistant is busy; try again in a moment.");
@@ -96,4 +121,47 @@ internal static class JobAccess
         tenant.TenantId is { } tenantId && jobs.Find(id) is { } job && job.IsOwnedBy(tenantId, access.UserId) ? job : null;
 
     public static string NotFound(string id) => $"Job '{id}' was not found (or has expired).";
+}
+
+/// <summary>The capabilities a Deep review may run: the studio's own (a post's SEO values, a block's text, a view's analysis).</summary>
+public static class DeepReviewCapabilities
+{
+    public static IReadOnlyList<string> All { get; } = [Capabilities.Seo, Capabilities.Compose, Capabilities.Analyze];
+
+    public static bool IsSupported(string? capability) => capability is not null && All.Contains(capability, StringComparer.Ordinal);
+}
+
+/// <summary>POST /deep-review/{capability}: the capability's own request (same body as its start route), served externally on purpose.</summary>
+public sealed record StartDeepReviewCommand(string Capability, System.Text.Json.JsonElement Request, CallerCredentials Caller) : ICommand<Result<JobStarted>>;
+
+public sealed class StartDeepReviewHandler(JobStarter starter) : ICommandHandler<StartDeepReviewCommand, Result<JobStarted>>
+{
+    public async ValueTask<Result<JobStarted>> Handle(StartDeepReviewCommand command, CancellationToken ct) =>
+        !DeepReviewCapabilities.IsSupported(command.Capability)
+            ? Result<JobStarted>.Invalid(new ValidationError(nameof(command.Capability), $"A Deep review runs one of: {string.Join(", ", DeepReviewCapabilities.All)}."))
+            : await starter.StartDeepReviewAsync(command.Capability, command.Request, command.Caller, ct);
+}
+
+/// <summary>Whether a Deep review is possible for one capability now, and if not why (for the panel's button).</summary>
+public sealed record DeepReviewAvailability(string Capability, bool Allowed, string? Reason);
+
+/// <summary>GET /deep-review/availability: the answer for each capability a Deep review runs, for the caller.</summary>
+public sealed record GetDeepReviewAvailabilityQuery : IQuery<Result<IReadOnlyList<DeepReviewAvailability>>>;
+
+public sealed class GetDeepReviewAvailabilityHandler(AiRouter router, IAccessScopes access)
+    : IQueryHandler<GetDeepReviewAvailabilityQuery, Result<IReadOnlyList<DeepReviewAvailability>>>
+{
+    public async ValueTask<Result<IReadOnlyList<DeepReviewAvailability>>> Handle(GetDeepReviewAvailabilityQuery query, CancellationToken ct)
+    {
+        var may = await access.HasPermissionAsync(AiPermissions.Escalate, ct);
+        var list = new List<DeepReviewAvailability>();
+        foreach (var capability in DeepReviewCapabilities.All)
+        {
+            if (!may) { list.Add(new DeepReviewAvailability(capability, false, "You may not ask for an external review (ai.escalate).")); continue; }
+            var route = await router.EscalationAsync(capability, ct);
+            list.Add(new DeepReviewAvailability(capability, route.IsSuccess, route.IsSuccess ? null : route.Errors.FirstOrDefault()));
+        }
+
+        return list;
+    }
 }

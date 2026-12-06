@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using soft.square.net.WebApi.Modules.Ai.Core.FeedbackAggregate;
 using soft.square.net.WebApi.Modules.Ai.Core.FormatAggregate;
 using soft.square.net.WebApi.Modules.Ai.Core.ProviderAggregate;
 using soft.square.net.WebApi.Modules.Ai.Core.SettingsAggregate;
@@ -22,6 +23,9 @@ public sealed class AiProviderConfiguration : IEntityTypeConfiguration<AiProvide
         p.Property(x => x.ProtectedSecret).HasMaxLength(AiProvider.ProtectedSecretMaxLength);
         p.Property(x => x.SecretHint).HasMaxLength(AiProvider.SecretHintLength * 2);
         p.Property(x => x.CreatedBy).HasMaxLength(AiProvider.UserIdLength);
+        p.Property(x => x.InputPricePerMillion).HasPrecision(18, 6);
+        p.Property(x => x.OutputPricePerMillion).HasPrecision(18, 6);
+        p.Property(x => x.Currency).HasMaxLength(3);
         p.Property(x => x.Version).IsConcurrencyToken();
         p.Ignore(x => x.IsLocal);
         p.Ignore(x => x.HasSecret);
@@ -36,6 +40,9 @@ public sealed class AiSettingsConfiguration : IEntityTypeConfiguration<AiSetting
         s.ToTable("settings");
         s.Property(x => x.UpdatedBy).HasMaxLength(AiSettings.UserIdLength);
         s.Property(x => x.Version).IsConcurrencyToken();
+        s.Property(x => x.TrainingConsent).HasConversion<int>();
+        s.Property(x => x.AllowedRegions).HasMaxLength(AiSettings.AllowedRegionsMaxLength);
+        s.Ignore(x => x.RegionList);
         s.HasIndex(x => x.TenantId).IsUnique();
         s.HasMany(x => x.Policies).WithOne().HasForeignKey(x => x.AiSettingsId).OnDelete(DeleteBehavior.Cascade);
         s.Navigation(x => x.Policies).HasField("_policies").UsePropertyAccessMode(PropertyAccessMode.Field);
@@ -63,6 +70,9 @@ public sealed class AiUsageRecordConfiguration : IEntityTypeConfiguration<AiUsag
         u.Property(x => x.ProviderKind).HasMaxLength(AiProvider.KindMaxLength);
         u.Property(x => x.Model).HasMaxLength(AiProvider.ModelMaxLength);
         u.Property(x => x.Outcome).HasMaxLength(AiUsageRecord.OutcomeMaxLength);
+        u.Property(x => x.Cost).HasPrecision(18, 8);
+        u.Property(x => x.Currency).HasMaxLength(3);
+        u.Property(x => x.Trigger).HasMaxLength(UsageTriggers.MaxLength);
         u.Ignore(x => x.TotalTokens);
         u.HasIndex(x => new { x.TenantId, x.At });
     }
@@ -90,5 +100,31 @@ public sealed class FormatProposalConfiguration : IEntityTypeConfiguration<Forma
         f.Property(x => x.SavedTrees);
         f.HasIndex(x => new { x.TenantId, x.PatchId }).IsUnique();
         f.HasIndex(x => new { x.TenantId, x.PostKind, x.CreatedAt });
+    }
+}
+
+public sealed class AiFeedbackConfiguration : IEntityTypeConfiguration<AiFeedback>
+{
+    public void Configure(EntityTypeBuilder<AiFeedback> f)
+    {
+        f.ToTable("feedback");
+        f.Property(x => x.JobId).HasMaxLength(AiFeedback.IdLength);
+        f.Property(x => x.PatchId).HasMaxLength(AiFeedback.IdLength);
+        f.Property(x => x.UserId).HasMaxLength(AiFeedback.UserIdLength);
+        f.Property(x => x.Capability).HasMaxLength(CapabilityPolicy.CapabilityMaxLength);
+        f.Property(x => x.Target).HasMaxLength(CapabilityPolicy.CapabilityMaxLength);
+        f.Property(x => x.PostKind).HasMaxLength(AiFeedback.KindLength);
+        f.Property(x => x.Culture).HasMaxLength(AiFeedback.CultureLength);
+        f.Property(x => x.InputHash).HasMaxLength(AiFeedback.HashLength);
+        f.Property(x => x.InputSummary).HasMaxLength(AiFeedback.InputMaxLength);
+        f.Property(x => x.Disposition).HasMaxLength(16);
+        f.Property(x => x.ServedBy).HasMaxLength(AiFeedback.ServedByLength);
+        f.Property(x => x.ConsentAtCapture).HasConversion<int>();
+        // The values are bounded text (up to ValuesMaxLength): nvarchar(max), text, longtext or NCLOB.
+        f.Property(x => x.Draft);
+        f.Property(x => x.Final);
+        f.HasIndex(x => new { x.TenantId, x.JobId, x.PatchId }).IsUnique();
+        f.HasIndex(x => new { x.TenantId, x.Capability, x.Target, x.Culture, x.CapturedAt });
+        f.HasIndex(x => x.ExpiresAt);
     }
 }

@@ -33,6 +33,18 @@ public sealed class AiOptions
     /// <summary>The most characters of each grounding passage; all of them together stay within the model's context budget.</summary>
     public int GroundingPassageChars { get; set; } = 400;
 
+    /// <summary>How long recorded feedback is kept, in days (A4); older records are purged. 0: until the tenant deletes them.</summary>
+    public int FeedbackRetentionDays { get; set; } = 365;
+
+    /// <summary>The most of a tenant's accepted pairs put into a prompt as examples (A4); 0 turns few-shot examples off.</summary>
+    public int FewShotExamples { get; set; } = 2;
+
+    /// <summary>The most characters of each example's input and of its output.</summary>
+    public int FewShotChars { get; set; } = 600;
+
+    /// <summary>How many of the newest kept pairs are considered when picking the examples nearest to the input.</summary>
+    public int FewShotCandidates { get; set; } = 40;
+
     /// <summary>How many of the nearest published posts vote on a post's keywords (A3); 0 turns the votes off.</summary>
     public int KeywordVotePosts { get; set; } = 5;
 }

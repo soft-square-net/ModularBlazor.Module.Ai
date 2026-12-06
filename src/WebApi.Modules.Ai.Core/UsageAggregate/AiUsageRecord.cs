@@ -32,10 +32,20 @@ public sealed class AiUsageRecord : AggregateRoot<long>, ITenantOwned
 
     public DateTimeOffset At { get; private set; }
 
+    /// <summary>The estimated cost of an external call, from the provider's prices when the call was made; null: local, or no prices.</summary>
+    public decimal? Cost { get; private set; }
+
+    /// <summary>The currency of <see cref="Cost"/>.</summary>
+    public string? Currency { get; private set; }
+
+    /// <summary>Why the call happened, see <see cref="UsageTriggers"/>.</summary>
+    public string Trigger { get; private set; } = UsageTriggers.Route;
+
     public long TotalTokens => InputTokens + OutputTokens;
 
     public static AiUsageRecord Create(string userId, string capability, string providerKind, int? providerId, string model, bool external,
-        long inputTokens, long outputTokens, TimeSpan duration, string outcome, DateTimeOffset at) => new()
+        long inputTokens, long outputTokens, TimeSpan duration, string outcome, DateTimeOffset at,
+        decimal? cost = null, string? currency = null, string trigger = UsageTriggers.Route) => new()
     {
         UserId = Truncate(userId, UserIdLength),
         Capability = Truncate(capability, SettingsAggregate.CapabilityPolicy.CapabilityMaxLength),
@@ -47,10 +57,28 @@ public sealed class AiUsageRecord : AggregateRoot<long>, ITenantOwned
         OutputTokens = Math.Max(0, outputTokens),
         DurationMs = (int)Math.Clamp(duration.TotalMilliseconds, 0, int.MaxValue),
         Outcome = Truncate(outcome, OutcomeMaxLength),
-        At = at
+        At = at,
+        Cost = cost is null ? null : Math.Max(0m, cost.Value),
+        Currency = cost is null ? null : currency,
+        Trigger = Truncate(trigger, UsageTriggers.MaxLength)
     };
 
     private static string Truncate(string value, int max) => value.Length <= max ? value : value[..max];
+}
+
+/// <summary>Why a model call happened.</summary>
+public static class UsageTriggers
+{
+    public const int MaxLength = 20;
+
+    /// <summary>The capability's policy sent it there (local, or external by policy).</summary>
+    public const string Route = "route";
+
+    /// <summary>An editor asked for a Deep review (<c>ai.escalate</c>).</summary>
+    public const string DeepReview = "deep-review";
+
+    /// <summary>A local answer failed validation after its retry, and the policy (<c>local-then-external</c>) allowed one external try.</summary>
+    public const string Escalation = "escalation";
 }
 
 /// <summary>How a model call ended.</summary>

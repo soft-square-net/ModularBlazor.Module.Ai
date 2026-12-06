@@ -1,5 +1,21 @@
 namespace soft.square.net.WebApi.Modules.Ai.Core.SettingsAggregate;
 
+/// <summary>
+/// What a tenant allows its editors' feedback to be used for (decided by <c>ai.configure</c>, audited by
+/// <see cref="AiSettings.UpdatedBy"/>). Every feedback record keeps the value in force when it was captured.
+/// </summary>
+public enum TrainingConsent
+{
+    /// <summary>The default: feedback only feeds few-shot examples inside this tenant; it is never used to train.</summary>
+    None = 0,
+
+    /// <summary>Accepted pairs may train this tenant's own adapter, which serves only this tenant (A6).</summary>
+    OwnAdapter = 1,
+
+    /// <summary>Pairs may also go into a shared base adapter. Explicit, off by default, revocable (A6).</summary>
+    Contribute = 2
+}
+
 /// <summary>One capability's policy as an editor sends it (see <see cref="AiSettings.Update"/>).</summary>
 public sealed record PolicyChange(string Capability, RoutingMode Mode, int? LocalProviderId, int? ExternalProviderId);
 
@@ -27,6 +43,22 @@ public sealed class AiSettings : AggregateRoot<int>, ITenantOwned
     /// <summary>Tokens (in and out) external providers may use per calendar month (UTC). Null: none (external calls are refused).</summary>
     public long? MonthlyExternalTokenBudget { get; private set; }
 
+    /// <summary>
+    /// On (the default): editors' decisions on suggestions are recorded (as a disposition and the values, never the user's
+    /// text outside the suggestion) and a tenant's accepted pairs become few-shot examples. Off: nothing is recorded and no
+    /// examples are used.
+    /// </summary>
+    public bool LearnFromFeedback { get; private set; } = true;
+
+    /// <summary>What recorded feedback may be used for beyond few-shot examples.</summary>
+    public TrainingConsent TrainingConsent { get; private set; }
+
+    /// <summary>
+    /// The regions (lower case, comma separated, e.g. <c>eu,me</c>) external providers may process the tenant's data in:
+    /// a provider whose region is not listed (or unknown) is never used. Empty: no residency rule.
+    /// </summary>
+    public string AllowedRegions { get; private set; } = "";
+
     public IReadOnlyList<CapabilityPolicy> Policies => _policies;
 
     public DateTimeOffset UpdatedAt { get; private set; }
@@ -42,7 +74,21 @@ public sealed class AiSettings : AggregateRoot<int>, ITenantOwned
     public CapabilityPolicy PolicyFor(string capability) =>
         _policies.FirstOrDefault(p => p.Capability == capability) ?? CapabilityPolicy.Default(capability);
 
-    public void Update(string by, bool localOnly, long? monthlyExternalTokenBudget, IReadOnlyList<PolicyChange> policies, DateTimeOffset now)
+    public const int AllowedRegionsMaxLength = 200;
+
+    /// <summary>The allowed regions as a list (empty: no rule).</summary>
+    public IReadOnlyList<string> RegionList => AllowedRegions.Length == 0 ? [] : AllowedRegions.Split(',');
+
+    /// <summary>Whether an external provider in <paramref name="region"/> may process the tenant's data (an unknown region never may, once a rule exists).</summary>
+    public bool AllowsRegion(string? region) =>
+        AllowedRegions.Length == 0 || (!string.IsNullOrWhiteSpace(region) && RegionList.Contains(region.Trim().ToLowerInvariant(), StringComparer.Ordinal));
+
+    /// <summary>Normalises a list of regions: trimmed, lower case, no duplicates, no empty names.</summary>
+    public static string NormalizeRegions(IEnumerable<string>? regions) =>
+        string.Join(',', (regions ?? []).Select(r => r.Trim().ToLowerInvariant()).Where(r => r.Length > 0).Distinct(StringComparer.Ordinal));
+
+    public void Update(string by, bool localOnly, long? monthlyExternalTokenBudget, IReadOnlyList<PolicyChange> policies, DateTimeOffset now,
+        bool learnFromFeedback = true, TrainingConsent trainingConsent = TrainingConsent.None, IEnumerable<string>? allowedRegions = null)
     {
         if (string.IsNullOrWhiteSpace(by)) throw new DomainException("Settings need the user who changes them.");
         if (monthlyExternalTokenBudget is < 0 or > MaxMonthlyTokens)
@@ -57,6 +103,15 @@ public sealed class AiSettings : AggregateRoot<int>, ITenantOwned
                 throw new DomainException($"'{p.Capability}' needs the external provider it may use.");
         }
 
+        if (!Enum.IsDefined(trainingConsent)) throw new DomainException("Unknown training consent.");
+        var regions = NormalizeRegions(allowedRegions);
+        if (regions.Length > AllowedRegionsMaxLength) throw new DomainException($"The allowed regions are at most {AllowedRegionsMaxLength} characters.");
+        if (!learnFromFeedback && trainingConsent != TrainingConsent.None)
+            throw new DomainException("Training consent needs feedback to be recorded; turn learning on, or set the consent to none.");
+
+        LearnFromFeedback = learnFromFeedback;
+        TrainingConsent = trainingConsent;
+        AllowedRegions = regions;
         LocalOnly = localOnly;
         MonthlyExternalTokenBudget = monthlyExternalTokenBudget;
         _policies.RemoveAll(existing => policies.All(p => p.Capability != existing.Capability));

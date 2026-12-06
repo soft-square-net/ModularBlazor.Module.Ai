@@ -47,6 +47,7 @@ public sealed class ModuleUnloadTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddOptions();
+        services.AddDataProtection();
         services.AddSingleton(TimeProvider.System);
         infrastructure.GetType($"{Root}.Infrastructure.InfrastructureServiceExtensions", throwOnError: true)!
             .GetMethod("AddInfrastructureServices")!.Invoke(null, [services]);
@@ -61,9 +62,21 @@ public sealed class ModuleUnloadTests
             var factoryType = useCases.GetType($"{Root}.UseCases.IChatClientFactory", throwOnError: true)!;
             var factory = provider.GetRequiredService(factoryType);
             var routeType = useCases.GetType($"{Root}.UseCases.Routing.RouteDecision", throwOnError: true)!;
-            var route = Activator.CreateInstance(routeType, "ollama", null, "http://localhost:11434", "qwen3:8b", false, null, null);
+            var routeArgs = new object?[] { "ollama", null, "http://localhost:11434", "qwen3:8b", false, null, null, null, null, null, null,
+                Enum.ToObject(context.LoadFromAssemblyName(new AssemblyName($"{Root}.Core")).GetType($"{Root}.Core.RoutingMode", throwOnError: true)!, 0) };
+            var route = Activator.CreateInstance(routeType, routeArgs);
             var client = (IDisposable)factoryType.GetMethod("Create")!.Invoke(factory, [route, "acme"])!;
             client.Dispose();
+
+            // An external client too (the A4 adapter, with its redaction wrapper), with a key protected by the module's own protector.
+            var protectorType = useCases.GetType($"{Root}.UseCases.ISecretProtector", throwOnError: true)!;
+            var protectedKey = (string)protectorType.GetMethod("Protect")!.Invoke(provider.GetRequiredService(protectorType), ["acme", "sk-test-0000000000"])!;
+            routeArgs[0] = "openai-compatible";
+            routeArgs[2] = "http://127.0.0.1:9";
+            routeArgs[4] = true;
+            routeArgs[5] = protectedKey;
+            var external = (IDisposable)factoryType.GetMethod("Create")!.Invoke(factory, [Activator.CreateInstance(routeType, routeArgs), "acme"])!;
+            external.Dispose();
 
             foreach (var port in new[] { "Seo.IPostReader", "Seo.IFieldCatalog" })
                 provider.GetRequiredService(useCases.GetType($"{Root}.UseCases.{port}", throwOnError: true)!).ShouldNotBeNull();

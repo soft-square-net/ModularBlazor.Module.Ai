@@ -534,6 +534,122 @@
         }
       }
     },
+    "/api/ai/deep-review/availability": {
+      "get": {
+        "tags": [
+          "DeepReview"
+        ],
+        "summary": "Whether a Deep review is possible now, per capability.",
+        "operationId": "Ai_DeepReviewAvailability",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DeepReviewAvailability"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/deep-review/{capability}": {
+      "post": {
+        "tags": [
+          "DeepReview"
+        ],
+        "summary": "Start a Deep review: the capability, served by the external provider on purpose (202 with the job id).",
+        "operationId": "Ai_DeepReview",
+        "parameters": [
+          {
+            "name": "capability",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeepReviewBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStarted"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/feedback": {
+      "post": {
+        "tags": [
+          "Feedback"
+        ],
+        "summary": "Record what the editor did with a suggestion.",
+        "operationId": "Ai_RecordFeedback",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackResult"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Feedback"
+        ],
+        "summary": "Delete the tenant's recorded feedback.",
+        "operationId": "Ai_DeleteFeedback",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/ai/providers": {
       "get": {
         "tags": [
@@ -936,6 +1052,14 @@
               "null",
               "string"
             ]
+          },
+          "escalated": {
+            "type": "boolean",
+            "default": false
+          },
+          "external": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -1262,8 +1386,7 @@
         "required": [
           "culture",
           "suggestions",
-          "matched",
-          "relatedPosts"
+          "matched"
         ],
         "type": "object",
         "properties": {
@@ -1281,7 +1404,8 @@
           },
           "relatedPosts": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "default": 0
           }
         }
       },
@@ -1292,9 +1416,7 @@
           "type",
           "fit",
           "score",
-          "reason",
-          "votes",
-          "basis"
+          "reason"
         ],
         "type": "object",
         "properties": {
@@ -1337,10 +1459,61 @@
           },
           "votes": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "default": 0
           },
           "basis": {
+            "type": "string",
+            "default": "name"
+          }
+        }
+      },
+      "CostTotal": {
+        "required": [
+          "currency",
+          "cost"
+        ],
+        "type": "object",
+        "properties": {
+          "currency": {
             "type": "string"
+          },
+          "cost": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "DeepReviewAvailability": {
+        "required": [
+          "capability",
+          "allowed",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "capability": {
+            "type": "string"
+          },
+          "allowed": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "DeepReviewBody": {
+        "required": [
+          "request"
+        ],
+        "type": "object",
+        "properties": {
+          "request": {
+            "$ref": "#/components/schemas/JsonElement"
           }
         }
       },
@@ -1403,6 +1576,51 @@
             }
           },
           "device": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "FeedbackRequest": {
+        "required": [
+          "jobId",
+          "patchId",
+          "decision"
+        ],
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string"
+          },
+          "patchId": {
+            "type": "string"
+          },
+          "decision": {
+            "type": "string"
+          },
+          "final": { }
+        }
+      },
+      "FeedbackResult": {
+        "required": [
+          "recorded",
+          "disposition",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "recorded": {
+            "type": "boolean"
+          },
+          "disposition": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
             "type": [
               "null",
               "string"
@@ -1485,7 +1703,7 @@
           "patchId": {
             "type": "string"
           },
-          "trees": {},
+          "trees": { },
           "title": {
             "type": [
               "null",
@@ -1719,7 +1937,7 @@
           }
         }
       },
-      "JsonElement": {},
+      "JsonElement": { },
       "KeywordAvailability": {
         "required": [
           "available"
@@ -2112,6 +2330,24 @@
           "version": {
             "type": "integer",
             "format": "int32"
+          },
+          "inputPricePerMillion": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "outputPricePerMillion": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "currency": {
+            "type": "string",
+            "default": "USD"
           }
         }
       },
@@ -2156,6 +2392,26 @@
           },
           "enabled": {
             "type": "boolean"
+          },
+          "inputPricePerMillion": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "outputPricePerMillion": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "currency": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -2340,6 +2596,22 @@
             "items": {
               "$ref": "#/components/schemas/PolicyDto"
             }
+          },
+          "learnFromFeedback": {
+            "type": "boolean",
+            "default": true
+          },
+          "trainingConsent": {
+            "$ref": "#/components/schemas/TrainingConsent"
+          },
+          "allowedRegions": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -2383,6 +2655,22 @@
           "version": {
             "type": "integer",
             "format": "int32"
+          },
+          "learnFromFeedback": {
+            "type": "boolean",
+            "default": true
+          },
+          "trainingConsent": {
+            "$ref": "#/components/schemas/TrainingConsent"
+          },
+          "allowedRegions": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -2574,6 +2862,10 @@
           }
         }
       },
+      "TrainingConsent": {
+        "type": "integer",
+        "default": 0
+      },
       "UsageLine": {
         "required": [
           "capability",
@@ -2619,6 +2911,24 @@
           "averageMs": {
             "type": "integer",
             "format": "int32"
+          },
+          "escalations": {
+            "type": "integer",
+            "format": "int32",
+            "default": 0
+          },
+          "cost": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "currency": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -2648,6 +2958,25 @@
           "externalTokens": {
             "type": "integer",
             "format": "int64"
+          },
+          "externalCost": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CostTotal"
+            }
+          },
+          "externalCalls": {
+            "type": "integer",
+            "format": "int32",
+            "default": 0
+          },
+          "unpricedExternalCalls": {
+            "type": "integer",
+            "format": "int32",
+            "default": 0
           }
         }
       },
@@ -2765,6 +3094,12 @@
     },
     {
       "name": "Jobs"
+    },
+    {
+      "name": "DeepReview"
+    },
+    {
+      "name": "Feedback"
     },
     {
       "name": "Providers"

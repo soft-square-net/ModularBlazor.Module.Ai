@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Options;
 using soft.square.net.WebApi.Modules.Ai.UseCases;
+using soft.square.net.WebApi.Modules.Ai.UseCases.Feedback;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Jobs;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Patches;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Routing;
@@ -278,6 +279,47 @@ public sealed class SeoCapabilityTests
         keywords.Candidates.Single().Matches.ShouldBeNull();
     }
 
+    [Fact]
+    public async Task The_tenants_approved_pairs_reach_the_prompt_as_examples_and_the_outcome_carries_the_feedback_context()
+    {
+        var chat = new ScriptedChat("""{ "description": "Heavy rain flooded Alexandria's streets on Monday.", "keywordLabels": [] }""");
+        var examples = new Examples([new FeedbackExample("Storm hits Cairo", """{"description":"A storm hit Cairo on Sunday."}""")]);
+        var capability = new SeoCapability(new Reader(), new Catalog(), new Matcher(null), Options.Create(new AiOptions()), examples);
+
+        var outcome = await capability.RunAsync(Run(chat), CancellationToken.None);
+
+        examples.Asked.ShouldBe([("seo", "values", "en", "post", true)]);
+        var prompt = string.Join(" ", chat.Seen.Select(m => m.Text));
+        prompt.ShouldContain("""<example n="1">""");
+        prompt.ShouldContain("post: Storm hits Cairo");
+        prompt.ShouldContain("""approved: {"description":"A storm hit Cairo on Sunday."}""");
+        outcome.Context!.PostKind.ShouldBe("post");
+        outcome.Context.Culture.ShouldBe("en");
+        outcome.Context.InputHash.Length.ShouldBe(64);
+        outcome.Context.InputSummary.Length.ShouldBeLessThanOrEqualTo(600);
+    }
+
+    [Fact]
+    public async Task Without_examples_the_prompt_has_no_examples_block()
+    {
+        var chat = new ScriptedChat("""{ "description": "Heavy rain flooded Alexandria's streets on Monday.", "keywordLabels": [] }""");
+
+        await Capability(new Catalog()).RunAsync(Run(chat), CancellationToken.None);
+
+        string.Join(" ", chat.Seen.Select(m => m.Text)).ShouldNotContain("<example");
+    }
+
+    private sealed class Examples(IReadOnlyList<FeedbackExample> examples) : IFeedbackExamples
+    {
+        public List<(string, string, string, string?, bool)> Asked { get; } = [];
+
+        public Task<IReadOnlyList<FeedbackExample>> ForAsync(string capability, string target, string culture, string? postKind, string input, CancellationToken ct)
+        {
+            Asked.Add((capability, target, culture, postKind, input.Length > 0));
+            return Task.FromResult(examples);
+        }
+    }
+
     private static SeoCapability Capability(Catalog fields, IKeywordMatcher? keywords = null) =>
         new(new Reader(), fields, keywords ?? new Matcher(null), Options.Create(new AiOptions()));
 
@@ -326,12 +368,15 @@ public sealed class SeoCapabilityTests
 
     private sealed class ScriptedChat(string answer) : IChatClient
     {
+        public List<ChatMessage> Seen { get; } = [];
+
         public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
             Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, answer)));
 
         public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null,
             [EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
+            Seen.AddRange(messages);
             await Task.Yield();
             yield return new ChatResponseUpdate(ChatRole.Assistant, answer);
         }

@@ -2,6 +2,7 @@ using System.Reflection;
 using Microsoft.EntityFrameworkCore;
 using soft.square.net.WebApi.Contracts.Tenancy;
 using soft.square.net.WebApi.Data;
+using soft.square.net.WebApi.Modules.Ai.Core.FeedbackAggregate;
 using soft.square.net.WebApi.Modules.Ai.Core.FormatAggregate;
 using soft.square.net.WebApi.Modules.Ai.Core.ProviderAggregate;
 using soft.square.net.WebApi.Modules.Ai.Core.SettingsAggregate;
@@ -12,7 +13,7 @@ namespace soft.square.net.WebApi.Modules.Ai.Infrastructure.Data;
 /// <summary>
 /// The module's tenant data: schema "ai" in each tenant's database (table prefix on engines without schemas): the
 /// tenant's providers (with their encrypted keys), its settings and policies, the usage records, and the formats the
-/// assistant created with the editors' dispositions (no post text). Jobs are not stored.
+/// assistant created with the editors' dispositions (no post text), and the feedback on suggestions (A4: a short summary of the input, the draft and the final values, the disposition and the consent in force; kept for <c>Ai:FeedbackRetentionDays</c>). Jobs are not stored.
 /// The platform's <see cref="TenantDbContext"/> adds the tenant filter on every <c>ITenantOwned</c> entity, stamps the
 /// tenant on save and dispatches domain events. The module neither publishes nor subscribes to integration events (it
 /// sends live messages only), so there is no outbox here.
@@ -25,6 +26,7 @@ public sealed class AiDbContext(DbContextOptions<AiDbContext> options, ITenantCo
     public DbSet<AiSettings> Settings => Set<AiSettings>();
     public DbSet<AiUsageRecord> Usage => Set<AiUsageRecord>();
     public DbSet<FormatProposal> FormatProposals => Set<FormatProposal>();
+    public DbSet<AiFeedback> Feedback => Set<AiFeedback>();
 
     protected override void ConfigureModel(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(Assembly.GetExecutingAssembly());

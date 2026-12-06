@@ -9,25 +9,36 @@ using soft.square.net.WebApi.Modules.Ai.UseCases.Routing;
 namespace soft.square.net.WebApi.Modules.Ai.Infrastructure.Providers;
 
 /// <summary>
-/// The <see cref="IChatClient"/> of a route. A1 talks to Ollama only (OllamaSharp's client, over Ollama's own API:
-/// structured output with a JSON schema, streaming, token usage); the external kinds (OpenAI, Azure OpenAI,
-/// OpenAI-compatible) come with A4, and until then <see cref="Supports"/> is false for them, so the router serves those
-/// calls locally and says so.
+/// The <see cref="IChatClient"/> of a route: OllamaSharp's client for Ollama (its own API: structured output with a JSON
+/// schema, streaming, token usage), and <see cref="OpenAiChatClient"/> for <c>openai</c> and <c>openai-compatible</c> (A4).
+/// <c>azure-openai</c> is not available yet, so the router serves those calls locally and says so. An external client reads
+/// the tenant's key here, at call time (<see cref="ISecretProtector"/>; a key that cannot be read stops the call) and is
+/// always wrapped in <see cref="RedactingChatClient"/>.
 /// <para>Every client gets its own <see cref="HttpClient"/> over the module's handler (<see cref="ModuleHttp"/>: no
 /// static clients and no factory timers, so nothing outlives the module), with the module's call timeout.</para>
 /// </summary>
-public sealed class ChatClientFactory(ModuleHttp http, IOptions<AiOptions> options) : IChatClientFactory
+public sealed class ChatClientFactory(ModuleHttp http, IOptions<AiOptions> options, ISecretProtector protector) : IChatClientFactory
 {
-    public bool Supports(string kind) => kind == ProviderKinds.Ollama;
+    public bool Supports(string kind) => kind is ProviderKinds.Ollama or ProviderKinds.OpenAi or ProviderKinds.OpenAiCompatible;
 
     public IChatClient Create(RouteDecision route, string tenantId)
     {
         if (!Supports(route.Kind)) throw new NotSupportedException($"Provider kind '{route.Kind}' is not available in this version.");
-        if (!Uri.TryCreate(route.Endpoint.TrimEnd('/') + "/", UriKind.Absolute, out var endpoint))
-            throw new InvalidOperationException("The provider's endpoint is not an absolute address.");
+        var timeout = TimeSpan.FromSeconds(Math.Max(10, options.Value.CallTimeoutSeconds));
 
-        var client = http.Create(TimeSpan.FromSeconds(Math.Max(10, options.Value.CallTimeoutSeconds)));
-        client.BaseAddress = endpoint;
-        return new NoThinkChatClient(new OllamaApiClient(client, route.Model));
+        if (route.Kind == ProviderKinds.Ollama)
+        {
+            if (!Uri.TryCreate(route.Endpoint.TrimEnd('/') + "/", UriKind.Absolute, out var endpoint))
+                throw new InvalidOperationException("The provider's endpoint is not an absolute address.");
+            var client = http.Create(timeout);
+            client.BaseAddress = endpoint;
+            return new NoThinkChatClient(new OllamaApiClient(client, route.Model));
+        }
+
+        if (route.ProtectedSecret is null || protector.Unprotect(tenantId, route.ProtectedSecret) is not { Length: > 0 } key)
+            throw new InvalidOperationException("The provider's API key is missing or cannot be read; set it again.");
+        var address = OpenAiChatClient.Normalize(route.Endpoint);
+        if (!Uri.TryCreate(address, UriKind.Absolute, out _)) throw new InvalidOperationException("The provider's endpoint is not an absolute address.");
+        return new RedactingChatClient(new OpenAiChatClient(http.Create(timeout), address, route.Model, key, newTokenLimit: route.Kind == ProviderKinds.OpenAi));
     }
 }

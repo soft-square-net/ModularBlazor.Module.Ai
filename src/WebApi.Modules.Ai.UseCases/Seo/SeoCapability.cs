@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Options;
 using soft.square.net.WebApi.Modules.Ai.Core;
+using soft.square.net.WebApi.Modules.Ai.UseCases.Feedback;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Jobs;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Patches;
 
@@ -29,7 +30,8 @@ public sealed record SeoRequest(int PostId, string Culture);
 /// chooses them with their lookup in DynamicFields' editor. Nothing is written: the editor applies the patch in that
 /// editor, and the panel saves it through Content.
 /// </summary>
-public sealed class SeoCapability(IPostReader posts, IFieldCatalog fields, IKeywordMatcher keywords, IOptions<AiOptions> options) : IAiCapability
+public sealed class SeoCapability(IPostReader posts, IFieldCatalog fields, IKeywordMatcher keywords, IOptions<AiOptions> options,
+    IFeedbackExamples? fewShot = null) : IAiCapability
 {
     private const int MaxAttempts = 2;
 
@@ -52,7 +54,11 @@ public sealed class SeoCapability(IPostReader posts, IFieldCatalog fields, IKeyw
 
         var current = GroupSchema.Pick(post.RootContent, group.Keys);
         IReadOnlyList<string> answerKeys = group.KeywordKeys.Count > 0 ? [.. group.Keys, GroupSchema.KeywordLabels] : group.Keys;
-        var messages = SeoPrompt.Build(post, current, group.Schema, culture, options.Value.MaxContextChars).ToList();
+        var summary = FewShotPrompt.Summary(post.Title, post.Texts.Select(SeoPrompt.Clean));
+        var context = new FeedbackContext(post.FieldKey, culture, summary,
+            FeedbackShape.Hash(post.Title + Environment.NewLine + string.Join(Environment.NewLine, post.Texts)));
+        var examples = fewShot is null ? [] : await fewShot.ForAsync(Key, PatchTargets.Values, culture, post.FieldKey, summary, ct);
+        var messages = SeoPrompt.Build(post, current, group.Schema, culture, options.Value.MaxContextChars, examples).ToList();
         var chatOptions = new ChatOptions
         {
             ResponseFormat = ChatResponseFormat.ForJsonSchema(JsonSerializer.SerializeToElement(group.Schema), "seo_values",
@@ -86,7 +92,7 @@ public sealed class SeoCapability(IPostReader posts, IFieldCatalog fields, IKeyw
         }
 
         var left = issues.Select(i => new AiIssue("invalid", i.Message, i.Path)).ToList();
-        if (answer is null) return new CapabilityOutcome([], left, Invalid: true);
+        if (answer is null) return new CapabilityOutcome([], left, Invalid: true, Context: context);
 
         var patches = new List<SuggestionPatch>();
         if (group.Keys.Count > 0)
@@ -123,7 +129,7 @@ public sealed class SeoCapability(IPostReader posts, IFieldCatalog fields, IKeyw
                     : "Names to look for with the Keywords picker; the editor chooses the concepts."));
         }
 
-        return new CapabilityOutcome(patches, left, Invalid: left.Count > 0);
+        return new CapabilityOutcome(patches, left, Invalid: left.Count > 0, Context: context);
     }
 
     private static async Task<string> AskAsync(CapabilityRun run, IReadOnlyList<ChatMessage> messages, ChatOptions chatOptions, CancellationToken ct)
