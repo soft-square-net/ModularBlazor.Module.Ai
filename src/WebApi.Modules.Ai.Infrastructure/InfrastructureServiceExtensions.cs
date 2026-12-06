@@ -7,6 +7,8 @@ using soft.square.net.WebApi.Modules.Ai.Infrastructure.Jobs;
 using soft.square.net.WebApi.Modules.Ai.Infrastructure.Providers;
 using soft.square.net.WebApi.Modules.Ai.Infrastructure.Security;
 using soft.square.net.WebApi.Modules.Ai.UseCases;
+using soft.square.net.WebApi.Modules.Ai.UseCases.Analysis;
+using soft.square.net.WebApi.Modules.Ai.UseCases.Compose;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Formats;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Jobs;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Media;
@@ -58,6 +60,12 @@ public static class InfrastructureServiceExtensions
         services.AddTransient<IPostFeatureReader>(sp => new ContentPostFeatures(sp.GetRequiredService<ModuleHttp>().Create(calls),
             sp.GetRequiredService<IOptions<AiOptions>>()));
         services.AddTransient<IMediaReader>(sp => new MediaFilesReader(sp.GetRequiredService<ModuleHttp>().Create(calls),
+            sp.GetRequiredService<IOptions<AiOptions>>()));
+        services.AddTransient<IComposeValues>(sp => new ContentComposeValues(sp.GetRequiredService<ModuleHttp>().Create(calls),
+            sp.GetRequiredService<IOptions<AiOptions>>(), sp.GetRequiredService<IFieldCatalog>()));
+        services.AddTransient<IDesignReader>(sp => new ContentDesignerDesigns(sp.GetRequiredService<ModuleHttp>().Create(calls),
+            sp.GetRequiredService<IOptions<AiOptions>>()));
+        services.AddTransient<IGroundingSource>(sp => new SearchGrounding(sp.GetRequiredService<ModuleHttp>().Create(calls),
             sp.GetRequiredService<IOptions<AiOptions>>()));
         return services;
     }

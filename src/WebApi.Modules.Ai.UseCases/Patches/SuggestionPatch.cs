@@ -9,7 +9,12 @@ namespace soft.square.net.WebApi.Modules.Ai.UseCases.Patches;
 /// <list type="bullet">
 /// <item><c>values</c> (<see cref="Values"/>): values of a post's value group, opened in DynamicFields' editor and saved as a
 /// new revision of the post.</item>
-/// <item><c>layout</c> (<see cref="Layout"/>): theme-token changes in one studio view, applied on the studio's undo stack (A2).</item>
+/// <item><c>layout</c> (<see cref="Layout"/>): pinned theme-token changes in one studio view, applied by the Assistant panel through the
+/// studio's handle (<c>IStudioHandle.ApplyLayoutAsync</c>: one Undo step, refused when the user may not arrange the post) (A2).</item>
+/// <item><c>text</c> (<see cref="Text"/>): composed or rephrased text for one text value of a post or of one of its contents;
+/// <c>POST /compose/apply</c> saves it through Content as the editor, at <see cref="BaseVersion"/> (A2).</item>
+/// <item><c>analysis</c> (<see cref="Analysis"/>): the studio's problems and warnings of one view, each explained, with a fix when
+/// there is one (a layout patch or a text patch) (A2).</item>
 /// <item><c>placement</c> (<see cref="Placement"/>): a content to attach to a region (A2/S2).</item>
 /// <item><c>keywords</c> (<see cref="Keywords"/>): keyword names the model proposed (candidates), for the editor to choose
 /// with the Keywords picker, with the concepts Keywords matched to each (A1-K).</item>
@@ -41,7 +46,9 @@ public sealed record SuggestionPatch(
     ConceptsPatch? Concepts = null,
     DisplayPatch? Display = null,
     MediaPatch? Media = null,
-    SeoDefaultsPatch? SeoDefaults = null);
+    SeoDefaultsPatch? SeoDefaults = null,
+    TextPatch? Text = null,
+    AnalysisPatch? Analysis = null);
 
 /// <summary>The targets of <see cref="SuggestionPatch"/>.</summary>
 public static class PatchTargets
@@ -54,6 +61,48 @@ public static class PatchTargets
     public const string Display = "display";
     public const string Media = "media";
     public const string SeoDefaults = "seoDefaults";
+    public const string Text = "text";
+    public const string Analysis = "analysis";
+}
+
+/// <summary>
+/// Composed (<see cref="Modes.Compose"/>) or rephrased text for the value <see cref="Key"/> of <see cref="Part"/> (<c>prop:{key}</c>:
+/// a root value of the post; <c>content:{id}</c>: a value of one of its contents), in <see cref="Culture"/>. <see cref="Text"/> is
+/// already cleaned to what the caller may write (<see cref="Level"/>: <c>none</c>, <c>basic</c> or <c>full</c> rich text rights; plain
+/// text has none), and Content checks it again on save. <see cref="Current"/> is the value now, for the diff.
+/// </summary>
+public sealed record TextPatch(string Part, string Key, string Label, string Mode, string Culture, bool RichText, string Level, string Text,
+    string Current, int? MaxLength = null)
+{
+    public static class Modes
+    {
+        public const string Compose = "compose";
+        public const string Rephrase = "rephrase";
+    }
+}
+
+/// <summary>
+/// The studio's findings in <see cref="View"/> (<c>mobile</c>, <c>tablet</c>, <c>desktop</c>, <c>amp</c>), problems and warnings kept
+/// apart by <see cref="AnalysisFinding.Severity"/>.
+/// </summary>
+public sealed record AnalysisPatch(string View, string Culture, IReadOnlyList<AnalysisFinding> Findings);
+
+/// <summary>
+/// One problem or warning (<see cref="Severity"/>: <c>problem</c> blocks publishing, <c>warning</c> does not), as the studio reported
+/// it, with the model's <see cref="Explanation"/> (null: it did not explain this one) and a <see cref="Fix"/> when there is one.
+/// </summary>
+public sealed record AnalysisFinding(string Severity, string Code, string Message, string? PartId, string? Path, string? Explanation,
+    FindingFix? Fix);
+
+/// <summary>
+/// What the editor can do about a finding: <c>layout</c> (<see cref="Layout"/>: pinned token changes, applied through the studio's
+/// handle), <c>text</c> (<see cref="Text"/>: applied through Content), or <c>advice</c> only (<see cref="Advice"/>).
+/// </summary>
+public sealed record FindingFix(string Kind, LayoutPatch? Layout = null, TextPatch? Text = null, string? Advice = null)
+{
+    public const string KindLayout = "layout";
+    public const string KindText = "text";
+    public const string KindAdvice = "advice";
 }
 
 /// <summary>
@@ -106,11 +155,15 @@ public sealed record DisplayPatch(string FieldKey, int FieldVersion, string Key,
 public sealed record ValuesPatch(string Group, string? NodeId, string FieldKey, int FieldVersion, string Culture, JsonElement Set,
     JsonElement Current, IReadOnlyDictionary<string, string>? Titles = null);
 
-/// <summary>Token changes in one view (<c>Mobile</c>, <c>Tablet</c>, <c>Desktop</c>, <c>AMP</c>).</summary>
+/// <summary>Token changes in one view (<c>mobile</c>, <c>tablet</c>, <c>desktop</c>, <c>amp</c>: the studio contract's view keys).</summary>
 public sealed record LayoutPatch(string View, IReadOnlyList<LayoutOp> Ops);
 
-/// <summary>One change: <c>setToken</c> (a theme token of the part at <see cref="Path"/>), or <c>setText</c>.</summary>
-public sealed record LayoutOp(string Op, string Path, string? Token = null, JsonElement? Value = null);
+/// <summary>
+/// One change: set the style <see cref="Property"/> (<c>width</c>, <c>tone</c>, <c>foreground</c>...) of the studio part
+/// <see cref="Target"/> (<c>region:main</c>, <c>content:{id}</c>, <c>prop:headline</c>) to the pinned <see cref="Token"/>. The panel turns
+/// each into a <c>StudioLayoutOp.Token</c>; never a raw value, a hex color or CSS.
+/// </summary>
+public sealed record LayoutOp(string Target, string Property, string Token);
 
 /// <summary>Attach <see cref="ContentId"/> to the region <see cref="RegionId"/>.</summary>
 public sealed record PlacementPatch(string RegionId, Guid ContentId);

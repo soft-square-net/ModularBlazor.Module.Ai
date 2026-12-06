@@ -47,3 +47,10 @@
 .ai-diff-old { text-decoration: line-through; color: var(--mud-palette-text-secondary); }
 .ai-diff-new { padding-inline-start: 6px; border-inline-start: 3px solid var(--mud-palette-success); }
 .ai-issues { margin: 0; padding-inline-start: 18px; }
+
+/* A2: write text and fix layout */
+.ai-studio { margin-top: 12px; border-top: 1px solid var(--mud-palette-lines-default); padding-top: 8px; }
+.ai-h { margin: 8px 0 4px; font-size: .8rem; font-weight: 600; }
+.ai-input { width: 100%; box-sizing: border-box; padding: 4px 6px; font: inherit; font-size: .8rem; color: inherit; background: transparent; border: 1px solid var(--mud-palette-lines-inputs); border-radius: 4px; }
+textarea.ai-input { resize: vertical; }
+.ai-finding { margin-bottom: 8px; padding-bottom: 6px; border-bottom: 1px dashed var(--mud-palette-lines-default); list-style: none; }

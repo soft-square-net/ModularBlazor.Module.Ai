@@ -3,6 +3,8 @@ using Microsoft.Extensions.DependencyInjection;
 using soft.square.net.WebApi.Modules.Ai.Infrastructure;
 using soft.square.net.WebApi.Contracts.Keywords;
 using soft.square.net.WebApi.Modules.Ai.UseCases;
+using soft.square.net.WebApi.Modules.Ai.UseCases.Analysis;
+using soft.square.net.WebApi.Modules.Ai.UseCases.Compose;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Concepts;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Formats;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Jobs;
@@ -33,6 +35,8 @@ public static class ServiceConfigs
         services.AddScoped<IAiCapability, FormatCapability>();
         services.AddScoped<IAiCapability, MediaCapability>();
         services.AddScoped<IAiCapability, SeoDefaultsCapability>();
+        services.AddScoped<IAiCapability, ComposeCapability>();
+        services.AddScoped<IAiCapability, AnalyzeCapability>();
         services.AddScoped<IFormatExamples, TenantFormatExamples>();
 
         services.AddHttpContextAccessor();

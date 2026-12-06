@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using soft.square.net.WebApi.Contracts.Tenancy;
+using soft.square.net.WebApi.Modules.Ai.UseCases.Analysis;
+using soft.square.net.WebApi.Modules.Ai.UseCases.Compose;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Concepts;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Formats;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Jobs;
@@ -27,6 +29,84 @@ namespace soft.square.net.WebApi.Modules.Ai.Web.Seo
         private static async Task<Results<Accepted<JobStarted>, ProblemHttpResult>> HandleAsync(SeoRequest request, HttpContext context,
             ITenantContext tenant, ISender sender, CancellationToken ct) =>
             (await sender.Send(new StartSeoCommand(request, Caller.From(context, tenant)), ct)).ToAcceptedResult(j => $"jobs/{j.JobId}");
+    }
+}
+
+namespace soft.square.net.WebApi.Modules.Ai.Web.Compose
+{
+    /// <summary>
+    /// POST /compose: write (<c>compose</c>) or rewrite (<c>rephrase</c>) one text value of a post or of one of its contents. 202 with
+    /// the job; the text streams as <c>ai.chunk</c> (batched; <c>seq</c> is the chunk number) on the caller's live topic, then
+    /// <c>ai.done</c>; the <c>text</c> suggestion is at <c>/jobs/{id}/result</c>, never on the hub. Nothing is saved until
+    /// <c>POST /compose/apply</c>.
+    /// </summary>
+    public sealed class Start : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder compose) =>
+            compose.MapPost("", HandleAsync)
+                .RequirePermission(AiPermissions.Use)
+                .WithName("Ai_Compose")
+                .WithSummary("Start composing or rephrasing a text value (202 with the job id).");
+
+        private static async Task<Results<Accepted<JobStarted>, ProblemHttpResult>> HandleAsync(ComposeRequest request, HttpContext context,
+            ITenantContext tenant, ISender sender, CancellationToken ct) =>
+            (await sender.Send(new StartComposeCommand(request, Caller.From(context, tenant)), ct)).ToAcceptedResult(j => $"jobs/{j.JobId}");
+    }
+
+    /// <summary>
+    /// GET /compose/values?postId=&amp;part=: the text values of a part (<c>prop:{key}</c> or <c>content:{id}</c>) the assistant may write,
+    /// with what the caller may do to rich text. Read from Content as the caller.
+    /// </summary>
+    public sealed class Values : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder compose) =>
+            compose.MapGet("/values", HandleAsync)
+                .RequirePermission(AiPermissions.Use)
+                .WithName("Ai_ComposeValues")
+                .WithSummary("The text values of a part the assistant may write.");
+
+        private static async Task<Results<Ok<IReadOnlyList<ComposeValueInfo>>, ProblemHttpResult>> HandleAsync(HttpContext context, ITenantContext tenant,
+            ISender sender, CancellationToken ct, [FromQuery] int postId = 0, [FromQuery] string part = "") =>
+            (await sender.Send(new ListComposeValuesQuery(postId, part, Caller.From(context, tenant)), ct)).ToOkResult();
+    }
+
+    /// <summary>
+    /// POST /compose/apply: save a composed text as the editor (who may have changed it), through Content: cleaned again to the rich
+    /// text right they hold, checked against the version the suggestion was made for (409 when it moved) and by Content's own rules
+    /// (403 without the right to edit the value).
+    /// </summary>
+    public sealed class Apply : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder compose) =>
+            compose.MapPost("/apply", HandleAsync)
+                .RequirePermission(AiPermissions.Use)
+                .WithName("Ai_ApplyCompose")
+                .WithSummary("Save a composed text through Content as the editor.");
+
+        private static async Task<Results<Ok<ComposeApplied>, ProblemHttpResult>> HandleAsync(ComposeApplyRequest request, HttpContext context,
+            ITenantContext tenant, ISender sender, CancellationToken ct) =>
+            (await sender.Send(new ApplyComposeCommand(request, Caller.From(context, tenant)), ct)).ToOkResult();
+    }
+}
+
+namespace soft.square.net.WebApi.Modules.Ai.Web.Analyze
+{
+    /// <summary>
+    /// POST /analyze: explain the studio's problems and warnings of one view (<c>mode: explain</c>, with the problems the studio's handle
+    /// reported) or suggest pinned theme-token changes (<c>mode: style</c>). 202 with the job; the <c>analysis</c> or <c>layout</c>
+    /// suggestion is at <c>/jobs/{id}/result</c>. Nothing is applied by the assistant.
+    /// </summary>
+    public sealed class Start : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder analyze) =>
+            analyze.MapPost("", HandleAsync)
+                .RequirePermission(AiPermissions.Use)
+                .WithName("Ai_Analyze")
+                .WithSummary("Start explaining a view's problems, or suggesting its style tokens (202 with the job id).");
+
+        private static async Task<Results<Accepted<JobStarted>, ProblemHttpResult>> HandleAsync(AnalyzeRequest request, HttpContext context,
+            ITenantContext tenant, ISender sender, CancellationToken ct) =>
+            (await sender.Send(new StartAnalyzeCommand(request, Caller.From(context, tenant)), ct)).ToAcceptedResult(j => $"jobs/{j.JobId}");
     }
 }
 

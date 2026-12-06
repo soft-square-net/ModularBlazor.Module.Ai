@@ -42,6 +42,142 @@
         }
       }
     },
+    "/api/ai/compose": {
+      "post": {
+        "tags": [
+          "Compose"
+        ],
+        "summary": "Start composing or rephrasing a text value (202 with the job id).",
+        "operationId": "Ai_Compose",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ComposeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStarted"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/compose/values": {
+      "get": {
+        "tags": [
+          "Compose"
+        ],
+        "summary": "The text values of a part the assistant may write.",
+        "operationId": "Ai_ComposeValues",
+        "parameters": [
+          {
+            "name": "postId",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 0
+            }
+          },
+          {
+            "name": "part",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "default": ""
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ComposeValueInfo"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/compose/apply": {
+      "post": {
+        "tags": [
+          "Compose"
+        ],
+        "summary": "Save a composed text through Content as the editor.",
+        "operationId": "Ai_ApplyCompose",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ComposeApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComposeApplied"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/analyze": {
+      "post": {
+        "tags": [
+          "Analyze"
+        ],
+        "summary": "Start explaining a view's problems, or suggesting its style tokens (202 with the job id).",
+        "operationId": "Ai_Analyze",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnalyzeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStarted"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/ai/keywords/availability": {
       "get": {
         "tags": [
@@ -803,6 +939,290 @@
           }
         }
       },
+      "AnalysisFinding": {
+        "required": [
+          "severity",
+          "code",
+          "message",
+          "partId",
+          "path",
+          "explanation",
+          "fix"
+        ],
+        "type": "object",
+        "properties": {
+          "severity": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "partId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "path": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "explanation": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fix": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FindingFix"
+              }
+            ]
+          }
+        }
+      },
+      "AnalysisPatch": {
+        "required": [
+          "view",
+          "culture",
+          "findings"
+        ],
+        "type": "object",
+        "properties": {
+          "view": {
+            "type": "string"
+          },
+          "culture": {
+            "type": "string"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AnalysisFinding"
+            }
+          }
+        }
+      },
+      "AnalysisProblem": {
+        "required": [
+          "code",
+          "message",
+          "severity"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          },
+          "partId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "path": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "source": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "AnalyzeRequest": {
+        "required": [
+          "postId",
+          "view",
+          "culture",
+          "mode"
+        ],
+        "type": "object",
+        "properties": {
+          "postId": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "view": {
+            "type": "string"
+          },
+          "culture": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "selection": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "problems": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/AnalysisProblem"
+            }
+          }
+        }
+      },
+      "ComposeApplied": {
+        "required": [
+          "text",
+          "level",
+          "cleaned"
+        ],
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "level": {
+            "type": "string"
+          },
+          "cleaned": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ComposeApplyRequest": {
+        "required": [
+          "postId",
+          "part",
+          "key",
+          "text",
+          "baseVersion"
+        ],
+        "type": "object",
+        "properties": {
+          "postId": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "part": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "baseVersion": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "ComposeRequest": {
+        "required": [
+          "postId",
+          "part",
+          "key",
+          "mode",
+          "culture"
+        ],
+        "type": "object",
+        "properties": {
+          "postId": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "part": {
+            "type": "string"
+          },
+          "key": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "mode": {
+            "type": "string"
+          },
+          "culture": {
+            "type": "string"
+          },
+          "style": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "instruction": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ComposeValueInfo": {
+        "required": [
+          "key",
+          "label",
+          "richText",
+          "required",
+          "maxLength",
+          "level",
+          "empty",
+          "baseVersion"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "richText": {
+            "type": "boolean"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "maxLength": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "level": {
+            "type": "string"
+          },
+          "empty": {
+            "type": "boolean"
+          },
+          "baseVersion": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "ConceptMatch": {
         "required": [
           "id",
@@ -969,6 +1389,43 @@
             }
           },
           "device": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "FindingFix": {
+        "required": [
+          "kind"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "layout": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LayoutPatch"
+              }
+            ]
+          },
+          "text": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TextPatch"
+              }
+            ]
+          },
+          "advice": {
             "type": [
               "null",
               "string"
@@ -1346,24 +1803,21 @@
       },
       "LayoutOp": {
         "required": [
-          "op",
-          "path"
+          "target",
+          "property",
+          "token"
         ],
         "type": "object",
         "properties": {
-          "op": {
+          "target": {
             "type": "string"
           },
-          "path": {
+          "property": {
             "type": "string"
           },
           "token": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "value": { }
+            "type": "string"
+          }
         }
       },
       "LayoutPatch": {
@@ -1740,6 +2194,72 @@
           }
         }
       },
+      "SeoDefaultsPatch": {
+        "required": [
+          "kind",
+          "kindVersion",
+          "culture",
+          "templates"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "kindVersion": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "culture": {
+            "type": "string"
+          },
+          "templates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SeoTemplateProposal"
+            }
+          }
+        }
+      },
+      "SeoDefaultsRequest": {
+        "required": [
+          "kind",
+          "culture"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "culture": {
+            "type": "string"
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "shareTitle": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "shareDescription": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "SeoRequest": {
         "required": [
           "postId",
@@ -1752,6 +2272,28 @@
             "format": "int32"
           },
           "culture": {
+            "type": "string"
+          }
+        }
+      },
+      "SeoTemplateProposal": {
+        "required": [
+          "template",
+          "current",
+          "value"
+        ],
+        "type": "object",
+        "properties": {
+          "template": {
+            "type": "string"
+          },
+          "current": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "value": {
             "type": "string"
           }
         }
@@ -1945,6 +2487,76 @@
                 "$ref": "#/components/schemas/SeoDefaultsPatch"
               }
             ]
+          },
+          "text": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TextPatch"
+              }
+            ]
+          },
+          "analysis": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AnalysisPatch"
+              }
+            ]
+          }
+        }
+      },
+      "TextPatch": {
+        "required": [
+          "part",
+          "key",
+          "label",
+          "mode",
+          "culture",
+          "richText",
+          "level",
+          "text",
+          "current"
+        ],
+        "type": "object",
+        "properties": {
+          "part": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "culture": {
+            "type": "string"
+          },
+          "richText": {
+            "type": "boolean"
+          },
+          "level": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "current": {
+            "type": "string"
+          },
+          "maxLength": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -2084,94 +2696,6 @@
             "format": "int32"
           }
         }
-      },
-      "SeoDefaultsRequest": {
-        "required": [
-          "kind",
-          "culture"
-        ],
-        "type": "object",
-        "properties": {
-          "kind": {
-            "type": "string"
-          },
-          "culture": {
-            "type": "string"
-          },
-          "title": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "description": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "shareTitle": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "shareDescription": {
-            "type": [
-              "null",
-              "string"
-            ]
-          }
-        }
-      },
-      "SeoDefaultsPatch": {
-        "required": [
-          "kind",
-          "kindVersion",
-          "culture",
-          "templates"
-        ],
-        "type": "object",
-        "properties": {
-          "kind": {
-            "type": "string"
-          },
-          "kindVersion": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "culture": {
-            "type": "string"
-          },
-          "templates": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/SeoTemplateProposal"
-            }
-          }
-        }
-      },
-      "SeoTemplateProposal": {
-        "required": [
-          "template",
-          "current",
-          "value"
-        ],
-        "type": "object",
-        "properties": {
-          "template": {
-            "type": "string"
-          },
-          "current": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "value": {
-            "type": "string"
-          }
-        }
       }
     },
     "securitySchemes": {
@@ -2208,6 +2732,12 @@
       "name": "SEO"
     },
     {
+      "name": "Compose"
+    },
+    {
+      "name": "Analyze"
+    },
+    {
       "name": "Keywords"
     },
     {
@@ -2215,6 +2745,9 @@
     },
     {
       "name": "Media"
+    },
+    {
+      "name": "SeoDefaults"
     },
     {
       "name": "Jobs"

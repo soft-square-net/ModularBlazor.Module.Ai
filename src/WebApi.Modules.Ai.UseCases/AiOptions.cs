@@ -26,6 +26,12 @@ public sealed class AiOptions
 
     /// <summary>The longest a model call may take, in seconds.</summary>
     public int CallTimeoutSeconds { get; set; } = 180;
+
+    /// <summary>The most passages of other posts that ground a compose or rephrase (A2); 0 turns grounding off.</summary>
+    public int GroundingPassages { get; set; } = 3;
+
+    /// <summary>The most characters of each grounding passage; all of them together stay within the model's context budget.</summary>
+    public int GroundingPassageChars { get; set; } = 400;
 }
 
 /// <summary>The operator's Ollama server (section <c>Ai:Ollama</c>).</summary>

@@ -28,6 +28,6 @@ public sealed class ChatClientFactory(ModuleHttp http, IOptions<AiOptions> optio
 
         var client = http.Create(TimeSpan.FromSeconds(Math.Max(10, options.Value.CallTimeoutSeconds)));
         client.BaseAddress = endpoint;
-        return new OllamaApiClient(client, route.Model);
+        return new NoThinkChatClient(new OllamaApiClient(client, route.Model));
     }
 }
