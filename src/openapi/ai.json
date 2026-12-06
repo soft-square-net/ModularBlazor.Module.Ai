@@ -650,6 +650,179 @@
         }
       }
     },
+    "/api/ai/behavior": {
+      "post": {
+        "tags": [
+          "Behavior"
+        ],
+        "summary": "Record the studio's behavior events of the caller (only while tracking is on for them).",
+        "operationId": "Ai_RecordBehavior",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordBehaviorRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BehaviorRecorded"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/behavior/privacy": {
+      "get": {
+        "tags": [
+          "Behavior"
+        ],
+        "summary": "The caller's behavior tracking state.",
+        "operationId": "Ai_GetBehaviorPrivacy",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BehaviorPrivacy"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Behavior"
+        ],
+        "summary": "Opt out of (or back into) behavior tracking.",
+        "operationId": "Ai_SetBehaviorOptOut",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OptOutBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BehaviorPrivacy"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/behavior/mine": {
+      "get": {
+        "tags": [
+          "Behavior"
+        ],
+        "summary": "The caller's own stored behavior events.",
+        "operationId": "Ai_ListMyBehavior",
+        "parameters": [
+          {
+            "name": "take",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BehaviorEventView"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Behavior"
+        ],
+        "summary": "Delete the caller's stored behavior events.",
+        "operationId": "Ai_DeleteMyBehavior",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/shortcuts/next": {
+      "get": {
+        "tags": [
+          "Shortcuts"
+        ],
+        "summary": "The next assistant actions to offer, for the caller's desk.",
+        "operationId": "Ai_NextShortcuts",
+        "parameters": [
+          {
+            "name": "postKind",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NextShortcuts"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/ai/providers": {
       "get": {
         "tags": [
@@ -1209,6 +1382,114 @@
             "items": {
               "$ref": "#/components/schemas/AnalysisProblem"
             }
+          }
+        }
+      },
+      "BehaviorEventInput": {
+        "required": [
+          "type"
+        ],
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "subject": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "postKind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "BehaviorEventView": {
+        "required": [
+          "type",
+          "subject",
+          "postKind",
+          "occurredAt"
+        ],
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "subject": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "postKind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "BehaviorPrivacy": {
+        "required": [
+          "tenantTracking",
+          "optedOut",
+          "active",
+          "retentionDays",
+          "storedEvents",
+          "eventTypes"
+        ],
+        "type": "object",
+        "properties": {
+          "tenantTracking": {
+            "type": "boolean"
+          },
+          "optedOut": {
+            "type": "boolean"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "retentionDays": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "storedEvents": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "eventTypes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "BehaviorRecorded": {
+        "required": [
+          "recorded",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "recorded": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -2187,6 +2468,42 @@
           }
         }
       },
+      "NextShortcuts": {
+        "required": [
+          "chips",
+          "roleKey",
+          "personalized"
+        ],
+        "type": "object",
+        "properties": {
+          "chips": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShortcutChip"
+            }
+          },
+          "roleKey": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "personalized": {
+            "type": "boolean"
+          }
+        }
+      },
+      "OptOutBody": {
+        "required": [
+          "optedOut"
+        ],
+        "type": "object",
+        "properties": {
+          "optedOut": {
+            "type": "boolean"
+          }
+        }
+      },
       "PlacementPatch": {
         "required": [
           "regionId",
@@ -2445,6 +2762,20 @@
           }
         }
       },
+      "RecordBehaviorRequest": {
+        "required": [
+          "events"
+        ],
+        "type": "object",
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BehaviorEventInput"
+            }
+          }
+        }
+      },
       "RoutingMode": {
         "type": "integer"
       },
@@ -2612,6 +2943,10 @@
             "items": {
               "type": "string"
             }
+          },
+          "trackBehavior": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -2671,6 +3006,29 @@
             "items": {
               "type": "string"
             }
+          },
+          "trackBehavior": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "ShortcutChip": {
+        "required": [
+          "id",
+          "capability",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "capability": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
           }
         }
       },
@@ -3100,6 +3458,12 @@
     },
     {
       "name": "Feedback"
+    },
+    {
+      "name": "Behavior"
+    },
+    {
+      "name": "Shortcuts"
     },
     {
       "name": "Providers"

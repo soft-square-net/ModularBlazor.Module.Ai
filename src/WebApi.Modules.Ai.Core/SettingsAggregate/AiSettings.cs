@@ -54,6 +54,13 @@ public sealed class AiSettings : AggregateRoot<int>, ITenantOwned
     public TrainingConsent TrainingConsent { get; private set; }
 
     /// <summary>
+    /// On: the studio's behavior events (view switched, selection changed, shortcut used) of the users who have not opted out are
+    /// recorded, only to adapt each user's own shortcut chips (A5). Off (the default): nothing is recorded. Turning it off deletes
+    /// what was recorded.
+    /// </summary>
+    public bool TrackBehavior { get; private set; }
+
+    /// <summary>
     /// The regions (lower case, comma separated, e.g. <c>eu,me</c>) external providers may process the tenant's data in:
     /// a provider whose region is not listed (or unknown) is never used. Empty: no residency rule.
     /// </summary>
@@ -88,7 +95,7 @@ public sealed class AiSettings : AggregateRoot<int>, ITenantOwned
         string.Join(',', (regions ?? []).Select(r => r.Trim().ToLowerInvariant()).Where(r => r.Length > 0).Distinct(StringComparer.Ordinal));
 
     public void Update(string by, bool localOnly, long? monthlyExternalTokenBudget, IReadOnlyList<PolicyChange> policies, DateTimeOffset now,
-        bool learnFromFeedback = true, TrainingConsent trainingConsent = TrainingConsent.None, IEnumerable<string>? allowedRegions = null)
+        bool learnFromFeedback = true, TrainingConsent trainingConsent = TrainingConsent.None, IEnumerable<string>? allowedRegions = null, bool trackBehavior = false)
     {
         if (string.IsNullOrWhiteSpace(by)) throw new DomainException("Settings need the user who changes them.");
         if (monthlyExternalTokenBudget is < 0 or > MaxMonthlyTokens)
@@ -109,6 +116,7 @@ public sealed class AiSettings : AggregateRoot<int>, ITenantOwned
         if (!learnFromFeedback && trainingConsent != TrainingConsent.None)
             throw new DomainException("Training consent needs feedback to be recorded; turn learning on, or set the consent to none.");
 
+        TrackBehavior = trackBehavior;
         LearnFromFeedback = learnFromFeedback;
         TrainingConsent = trainingConsent;
         AllowedRegions = regions;

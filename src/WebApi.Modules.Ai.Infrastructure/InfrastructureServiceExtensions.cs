@@ -14,6 +14,7 @@ using soft.square.net.WebApi.Modules.Ai.UseCases.Formats;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Jobs;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Media;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Seo;
+using soft.square.net.WebApi.Modules.Ai.UseCases.Shortcuts;
 
 namespace soft.square.net.WebApi.Modules.Ai.Infrastructure;
 
@@ -64,6 +65,8 @@ public static class InfrastructureServiceExtensions
         services.AddTransient<IDisplayChecker>(sp => new DynamicFieldsDisplayChecker(sp.GetRequiredService<ModuleHttp>().Create(calls),
             sp.GetRequiredService<IOptions<AiOptions>>()));
         services.AddTransient<IPostFeatureReader>(sp => new ContentPostFeatures(sp.GetRequiredService<ModuleHttp>().Create(calls),
+            sp.GetRequiredService<IOptions<AiOptions>>()));
+        services.AddTransient<IDeskReader>(sp => new ShiftsDeskReader(sp.GetRequiredService<ModuleHttp>().Create(calls),
             sp.GetRequiredService<IOptions<AiOptions>>()));
         services.AddTransient<IMediaReader>(sp => new MediaFilesReader(sp.GetRequiredService<ModuleHttp>().Create(calls),
             sp.GetRequiredService<IOptions<AiOptions>>()));

@@ -36,6 +36,18 @@ public sealed class AiOptions
     /// <summary>How long recorded feedback is kept, in days (A4); older records are purged. 0: until the tenant deletes them.</summary>
     public int FeedbackRetentionDays { get; set; } = 365;
 
+    /// <summary>How long recorded behavior events are kept, in days (A5); older ones are purged. 0: until the user or the tenant deletes them.</summary>
+    public int BehaviorRetentionDays { get; set; } = 365;
+
+    /// <summary>The most behavior events one request may carry.</summary>
+    public int BehaviorBatchSize { get; set; } = 20;
+
+    /// <summary>How many shortcut chips the panel shows (A5).</summary>
+    public int ShortcutCount { get; set; } = 4;
+
+    /// <summary>How far back a user's own events count when ranking their chips, in days (A5).</summary>
+    public int ShortcutRecentDays { get; set; } = 30;
+
     /// <summary>The most of a tenant's accepted pairs put into a prompt as examples (A4); 0 turns few-shot examples off.</summary>
     public int FewShotExamples { get; set; } = 2;
 
