@@ -32,6 +32,9 @@ public sealed class AiOptions
 
     /// <summary>The most characters of each grounding passage; all of them together stay within the model's context budget.</summary>
     public int GroundingPassageChars { get; set; } = 400;
+
+    /// <summary>How many of the nearest published posts vote on a post's keywords (A3); 0 turns the votes off.</summary>
+    public int KeywordVotePosts { get; set; } = 5;
 }
 
 /// <summary>The operator's Ollama server (section <c>Ai:Ollama</c>).</summary>

@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 using soft.square.net.WebApi.Modules.Ai.UseCases;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Analysis;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Compose;
+using soft.square.net.WebApi.Modules.Ai.UseCases.Concepts;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Seo;
 
 namespace soft.square.net.WebApi.Modules.Ai.Infrastructure.Http;
@@ -317,4 +318,48 @@ public sealed class SearchGrounding(HttpClient http, IOptions<AiOptions> setting
         hit.TryGetProperty(name, out var runs) && runs.ValueKind == JsonValueKind.Array
             ? string.Concat(runs.EnumerateArray().Select(r => r.TryGetProperty("text", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() : ""))
             : "";
+}
+
+/// <summary>
+/// <see cref="ISimilarPosts"/> over Search S2's <c>POST /api/search/similar-text</c> (hybrid), as the caller: the posts whose
+/// passages are nearest the text, in the order Search ranks them, in the text's own language (Search guesses it). Search
+/// without S2 (404/405), without an index, or refusing the caller (403) is an empty list: the keywords are then the model's alone.
+/// </summary>
+public sealed class SearchSimilarPosts(HttpClient http, IOptions<AiOptions> options) : ModuleCall(http, options), ISimilarPosts
+{
+    protected override string Module => "Search";
+
+    public async Task<IReadOnlyList<int>> PostsAsync(string text, int exceptPostId, int take, CallerCredentials caller, CancellationToken ct)
+    {
+        if (text.Trim().Length < 20 || take < 1) return [];
+        try
+        {
+            using var response = await SendAsync(HttpMethod.Post, "/api/search/similar-text", new
+            {
+                text = text.Length <= 4000 ? text.Trim() : text[..4000],
+                maxPassages = 10,
+                maxPosts = Math.Clamp(take + 1, 1, 10), // one more: the post's own published copy may be among them
+                maxPassageChars = 100,
+                maxTotalChars = 1000
+            }, caller, ct);
+            if (!response.IsSuccessStatusCode) return [];
+            return Posts(await response.Content.ReadFromJsonAsync<JsonElement>(Json, ct), exceptPostId, take);
+        }
+        catch (Exception e) when (e is ModuleUnavailableException or JsonException or NotSupportedException or InvalidOperationException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>The post ids of a <c>similar-text</c> answer (<c>{ posts: [{ postId }] }</c>), best first, the post itself left out.</summary>
+    public static IReadOnlyList<int> Posts(JsonElement answer, int exceptPostId, int take)
+    {
+        if (answer.ValueKind != JsonValueKind.Object || !answer.TryGetProperty("posts", out var list) || list.ValueKind != JsonValueKind.Array) return [];
+        var ids = new List<int>();
+        foreach (var post in list.EnumerateArray())
+            if (post.ValueKind == JsonValueKind.Object && post.TryGetProperty("postId", out var p) && p.TryGetInt32(out var id)
+                && id > 0 && id != exceptPostId && !ids.Contains(id))
+                ids.Add(id);
+        return [.. ids.Take(take)];
+    }
 }

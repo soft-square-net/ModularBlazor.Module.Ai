@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using soft.square.net.WebApi.Contracts.Tenancy;
 using soft.square.net.WebApi.Modules.Ai.UseCases;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Patches;
+using soft.square.net.WebApi.Modules.Ai.UseCases.Concepts;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Seo;
 
 namespace soft.square.net.WebApi.Modules.Ai.Infrastructure.Http;
@@ -196,7 +197,7 @@ public sealed class DynamicFieldsCatalog(HttpClient http, IOptions<AiOptions> op
 /// failure (not installed: 404; no <c>keywords.read</c>: 403; unreachable; an answer it does not understand) is null,
 /// and the SEO job keeps the names as hints instead of failing.
 /// </summary>
-public sealed class KeywordsMatcher(HttpClient http, IOptions<AiOptions> options) : ModuleCall(http, options), IKeywordMatcher
+public sealed class KeywordsMatcher(HttpClient http, IOptions<AiOptions> options) : ModuleCall(http, options), IKeywordMatcher, IConceptLookup
 {
     protected override string Module => "Keywords";
 
@@ -212,6 +213,27 @@ public sealed class KeywordsMatcher(HttpClient http, IOptions<AiOptions> options
             if (!response.IsSuccessStatusCode) return null;
             var terms = await response.Content.ReadFromJsonAsync<List<TermWire>>(Json, ct);
             return terms is null ? null : Map(terms);
+        }
+        catch (Exception e) when (e is ModuleUnavailableException or JsonException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    private sealed record SummaryWire(int Id, string? Name, string? Type, string? Slug);
+
+    /// <summary><c>GET /api/keywords/concepts/lookup?ids=…&amp;language=…</c>: the concepts' names in the language (A3's votes). Null when Keywords does not answer.</summary>
+    public async Task<IReadOnlyList<ConceptMatch>?> LookupAsync(IReadOnlyList<int> ids, string language, CallerCredentials caller, CancellationToken ct)
+    {
+        if (ids.Count == 0) return [];
+        try
+        {
+            var query = string.Join('&', ids.Take(50).Select(i => $"ids={i.ToString(System.Globalization.CultureInfo.InvariantCulture)}"))
+                        + (string.IsNullOrWhiteSpace(language) ? "" : $"&language={Uri.EscapeDataString(language)}");
+            using var response = await SendAsync(HttpMethod.Get, "/api/keywords/concepts/lookup?" + query, null, caller, ct);
+            if (!response.IsSuccessStatusCode) return null;
+            var concepts = await response.Content.ReadFromJsonAsync<List<SummaryWire>>(Json, ct);
+            return concepts?.Where(c => c.Id > 0 && c.Name is { Length: > 0 }).Select(c => new ConceptMatch(c.Id, c.Name!, c.Type, c.Slug, 1)).ToList();
         }
         catch (Exception e) when (e is ModuleUnavailableException or JsonException or NotSupportedException)
         {

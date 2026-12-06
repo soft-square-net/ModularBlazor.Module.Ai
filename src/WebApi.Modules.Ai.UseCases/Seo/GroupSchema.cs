@@ -82,6 +82,17 @@ public static class GroupSchema
         return new GroupShape(schema, keys, keywordKeys, chosenKeys);
     }
 
+    /// <summary>The keys of every Keyword value (<c>x-reference: keyword</c>, not a lookup) of a content schema, in any group.</summary>
+    public static IReadOnlyList<string> KeywordKeysOf(JsonElement contentSchema)
+    {
+        if (contentSchema.ValueKind != JsonValueKind.Object
+            || !contentSchema.TryGetProperty("properties", out var properties) || properties.ValueKind != JsonValueKind.Object)
+            return [];
+        return [.. properties.EnumerateObject()
+            .Where(p => p.Value.ValueKind == JsonValueKind.Object && PointsAt(p.Value) is ("keyword", false))
+            .Select(p => p.Name)];
+    }
+
     /// <summary>The values of <paramref name="keys"/> in <paramref name="content"/> (missing ones left out).</summary>
     public static JsonObject Pick(JsonElement content, IReadOnlyList<string> keys)
     {

@@ -91,7 +91,9 @@ public sealed class AiKeywordSuggester(JobStarter starter, AiKeywordRuns runs, I
     {
         var concepts = result?.Patches.FirstOrDefault(p => p.Target == PatchTargets.Concepts)?.Concepts;
         if (concepts is null) return [];
-        var label = Arabic(CultureInfo.CurrentUICulture) ? "اقترحه الذكاء الاصطناعي" : "Suggested by AI";
+        var arabic = Arabic(CultureInfo.CurrentUICulture);
+        var label = arabic ? "اقترحه الذكاء الاصطناعي" : "Suggested by AI";
+        var related = concepts.RelatedPosts;
         return
         [
             .. concepts.Suggestions
@@ -103,9 +105,19 @@ public sealed class AiKeywordSuggester(JobStarter starter, AiKeywordRuns runs, I
                     Name = s.Name,
                     Type = s.Type,
                     Fits = KeywordFits.All.Contains(s.Fit) ? [s.Fit] : [KeywordFits.Keywords],
-                    Reasons = s.Reason is { Length: > 0 } reason ? [label, reason] : [label]
+                    Reasons = ReasonsFor(label, s, related, arabic)
                 })
         ];
+    }
+
+    /// <summary>"Suggested by AI", the model's words, and (A3) how many of the similar published posts carry the concept.</summary>
+    private static IReadOnlyList<string> ReasonsFor(string label, ConceptSuggestion s, int related, bool arabic)
+    {
+        var reasons = new List<string> { label };
+        if (s.Reason is { Length: > 0 } reason) reasons.Add(reason);
+        if (s.Votes > 0 && related > 0)
+            reasons.Add(arabic ? $"موجود في {s.Votes} من أقرب {related} منشورات مشابهة" : $"On {s.Votes} of the {related} most similar published posts");
+        return reasons;
     }
 
     private static bool Arabic(CultureInfo culture) => culture.TwoLetterISOLanguageName == "ar";

@@ -3030,6 +3030,9 @@ namespace soft.square.net.WebApi.Modules.Ai.Client
         [System.Text.Json.Serialization.JsonPropertyName("matched")]
         public bool Matched { get; set; } = default!;
 
+        [System.Text.Json.Serialization.JsonPropertyName("relatedPosts")]
+        public int RelatedPosts { get; set; } = default!;
+
         private System.Collections.Generic.IDictionary<string, object>? _additionalProperties;
 
         [System.Text.Json.Serialization.JsonExtensionData]
@@ -3067,6 +3070,13 @@ namespace soft.square.net.WebApi.Modules.Ai.Client
 
         [System.Text.Json.Serialization.JsonPropertyName("similar")]
         public System.Collections.Generic.IReadOnlyList<ConceptMatch>? Similar { get; set; } = default!;
+
+        [System.Text.Json.Serialization.JsonPropertyName("votes")]
+        public int Votes { get; set; } = default!;
+
+        [System.Text.Json.Serialization.JsonPropertyName("basis")]
+        [System.ComponentModel.DataAnnotations.Required(AllowEmptyStrings = true)]
+        public string Basis { get; set; } = default!;
 
         private System.Collections.Generic.IDictionary<string, object>? _additionalProperties;
 

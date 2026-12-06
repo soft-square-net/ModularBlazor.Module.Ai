@@ -1,6 +1,6 @@
 # Evals
 
-Four suites, chosen with `--suite`: `seo` (the default), `formats`, `compose` and `analyze`.
+Five suites, chosen with `--suite`: `seo` (the default), `formats`, `compose`, `analyze` and `keywords`.
 
 ## SEO
 
@@ -128,3 +128,73 @@ returns layout changes, and prints the explanations and the fixes (pinned tokens
 `ANALYZE_EVAL_RAW=1` to see the model's raw answer. With qwen3:4b the explanations are good in both languages; the model
 often offers no layout fix for a contrast finding (it answers `layout` with no changes), which the panel shows as an
 explanation only.
+
+## Keyword suggestions (`--suite keywords`)
+
+Checks the `keywords` job (phase A3): that it prefers existing concepts, offers none twice, and what the similar posts'
+votes add, in Arabic and English.
+
+### The data
+
+- `data/keywords/concepts.json`: 44 concepts with their shown labels in Arabic and English (alternate names included),
+  the kind of list a newsroom's Keywords module holds.
+- `data/keywords/posts.jsonl`: 32 short invented news posts in each language (eight topics, four posts each), each with
+  the ids of the concepts its editor tagged it with (2 to 5, the reference). Some tags are implicit (a post about a
+  match is tagged Football without the word), and some names in the text are in no concept (Delta, Ghana, Mali): they
+  must come back as new names.
+
+Both sets were written together for this eval, so the numbers compare runs with each other; they do not predict a
+newsroom's own accuracy.
+
+### Running it
+
+It runs the module's own `KeywordsCapability` and `RelatedConceptsReader`, so the prompt, the schema, the parsing, the
+matching and the voting are production's. Keywords and Search are simulated:
+
+- **Keywords**: `POST /concepts/match` is re-implemented over the list above with Keywords' scoring (1 equal, 0.8 /
+  0.7 / 0.5 for containment, `exact` when a shown label equals the name, Arabic letter forms folded), and the lookup
+  of names by id.
+- **Search**: the other posts of the same language, ranked by cosine similarity of their `bge-m3` vectors (Ollama
+  `/api/embed`) to the post's text, the post itself left out. Their concepts are what the reader finds in the "Keyword
+  value", exactly as it would in Content.
+
+```powershell
+ollama pull qwen3:4b
+ollama pull bge-m3
+dotnet run -c Release --project eval/Ai.Eval -- --suite keywords --model qwen3:4b --embed-endpoint http://localhost:11434
+```
+
+| Option | Default | |
+|---|---|---|
+| `--endpoint` / `--model` | `http://localhost:11434` / `qwen3:8b` | the chat model |
+| `--embed-endpoint` / `--embed-model` | `http://localhost:11434` / `bge-m3` | the embeddings Ollama (for the similar posts) |
+| `--votes` | `5` | similar posts that vote (`Ai:KeywordVotePosts`) |
+| `--culture`, `--limit` | both, all | `ar` or `en` only; the first N posts of each language |
+| `--min-f1` | `0` | exit code 1 when F1 with votes is lower, or when anything is offered twice |
+
+The model answers once per post and that answer is ranked twice, without and with the votes, so the difference is
+the votes alone. Each answer goes to `eval/results/keywords-{model}-{time}.jsonl` (not committed).
+
+| Column | Meaning |
+|---|---|
+| prec, recall, F1 | of the **existing concepts offered** (suggestions with a concept id) against the post's reference ids, summed over the posts. Names no concept has are not counted: they are new names for the editor. |
+| exist/p, new/p | existing concepts and new names offered per post |
+| dups | the same concept offered twice, or two new names that read alike (must be 0) |
+| shadow | a new name that is really a shown label of a concept (must be 0) |
+| votes-only | concepts offered by the votes alone (the model did not name them): right / offered |
+
+### Result (qwen3:4b on an RTX 4050 6 GB, Ollama 0.9.0, bge-m3, 2026-12-06)
+
+| culture | posts | run | prec | recall | F1 | exist/p | new/p | dups | shadow | votes-only |
+|---|---|---|---|---|---|---|---|---|---|---|
+| en | 32 | model only | 1.00 | 0.59 | 0.75 | 1.9 | 2.8 | 0 | 0 | |
+| en | 32 | + votes | 0.96 | 0.70 | 0.81 | 2.3 | 2.4 | 0 | 0 | 3/4 |
+| ar | 32 | model only | 1.00 | 0.60 | 0.75 | 1.9 | 2.8 | 0 | 0 | |
+| ar | 32 | + votes | 1.00 | 0.72 | 0.84 | 2.3 | 2.4 | 0 | 0 | 3/3 |
+| all | 64 | model only | 1.00 | 0.60 | 0.75 | 1.9 | 2.8 | 0 | 0 | |
+| all | 64 | + votes | 0.98 | 0.71 | 0.82 | 2.3 | 2.4 | 0 | 0 | 6/7 |
+
+The model alone is precise and misses the implicit tags; the votes add about 11 points of recall for 2 points of
+precision, by turning new names that were really existing concepts ("heavy rain" is Rain) into those concepts, and by
+offering the few concepts nearly all similar posts carry. About 5 s per post (p50), the model's time only; the votes
+run while it works. Nothing is duplicated.

@@ -11,7 +11,7 @@
 //
 //   dotnet run -c Release --project eval/Ai.Eval -- --model qwen3:14b [--endpoint http://localhost:11434]
 //       [--culture ar|en] [--limit 10] [--min-schema 0.95] [--suite seo|formats|compose|analyze]
-// --suite formats runs the format eval instead (FormatEval.cs); --suite compose the compose and rephrase eval (ComposeEval.cs).
+// --suite keywords runs the keyword-suggestion eval (KeywordsEval.cs); --suite formats runs the format eval instead (FormatEval.cs); --suite compose the compose and rephrase eval (ComposeEval.cs).
 // Exit code 1 when the schema pass rate is below --min-schema (default 0: report only).
 
 using System.Diagnostics;
@@ -32,6 +32,7 @@ var root = Repo.Root();
 if (args_.Suite == "formats") return await FormatEval.RunAsync(args_, root);
 if (args_.Suite == "compose") return await ComposeEval.RunAsync(args_, root);
 if (args_.Suite == "analyze") return await AnalyzeEval.RunAsync(args_, root);
+if (args_.Suite == "keywords") return await KeywordsEval.RunAsync(args_, root);
 var posts = Directory.GetFiles(Path.Combine(root, "eval", "data"), "*.jsonl")
     .SelectMany(File.ReadAllLines)
     .Where(line => line.Trim().Length > 0)
@@ -217,7 +218,8 @@ internal sealed class NoOutput : IJobOutput
     public void Append(string text) { }
 }
 
-internal sealed record Args(string Endpoint, string Model, string? Culture, int? Limit, double MinSchema, string Suite = "seo")
+internal sealed record Args(string Endpoint, string Model, string? Culture, int? Limit, double MinSchema, string Suite = "seo",
+    string EmbedEndpoint = "http://localhost:11434", string EmbedModel = "bge-m3", int Votes = 5, double MinF1 = 0)
 {
     public static Args Parse(string[] args)
     {
@@ -228,7 +230,11 @@ internal sealed record Args(string Endpoint, string Model, string? Culture, int?
             Value("--culture"),
             int.TryParse(Value("--limit"), out var limit) ? limit : null,
             double.TryParse(Value("--min-schema"), CultureInfo.InvariantCulture, out var min) ? min : 0,
-            (Value("--suite") ?? "seo").Trim().ToLowerInvariant());
+            (Value("--suite") ?? "seo").Trim().ToLowerInvariant(),
+            Value("--embed-endpoint") ?? Environment.GetEnvironmentVariable("OLLAMA_EMBED_ENDPOINT") ?? "http://localhost:11434",
+            Value("--embed-model") ?? "bge-m3",
+            int.TryParse(Value("--votes"), out var votes) ? votes : 5,
+            double.TryParse(Value("--min-f1"), CultureInfo.InvariantCulture, out var minF1) ? minF1 : 0);
     }
 }
 
