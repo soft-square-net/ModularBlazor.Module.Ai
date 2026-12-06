@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Mvc;
 using soft.square.net.WebApi.Contracts.Tenancy;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Analysis;
+using soft.square.net.WebApi.Modules.Ai.UseCases.Feedback;
+using soft.square.net.WebApi.Modules.Ai.Core.SettingsAggregate;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Compose;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Concepts;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Formats;
@@ -447,7 +449,8 @@ namespace soft.square.net.WebApi.Modules.Ai.Web.Settings
     }
 
     /// <summary>The body of PUT /settings.</summary>
-    public sealed record SettingsChange(int Version, bool LocalOnly, long? MonthlyExternalTokenBudget, IReadOnlyList<PolicyDto> Policies);
+    public sealed record SettingsChange(int Version, bool LocalOnly, long? MonthlyExternalTokenBudget, IReadOnlyList<PolicyDto> Policies,
+        bool LearnFromFeedback = true, TrainingConsent TrainingConsent = TrainingConsent.None, IReadOnlyList<string>? AllowedRegions = null);
 
     /// <summary>PUT /settings: save the tenant's settings (409 when they changed since the caller read them).</summary>
     public sealed class Update : IEndpoint
@@ -459,7 +462,8 @@ namespace soft.square.net.WebApi.Modules.Ai.Web.Settings
                 .WithSummary("Save the tenant's AI settings.");
 
         private static async Task<Results<Ok<SettingsDto>, ProblemHttpResult>> HandleAsync(SettingsChange change, ISender sender, CancellationToken ct) =>
-            (await sender.Send(new UpdateSettingsCommand(change.Version, change.LocalOnly, change.MonthlyExternalTokenBudget, change.Policies), ct)).ToOkResult();
+            (await sender.Send(new UpdateSettingsCommand(change.Version, change.LocalOnly, change.MonthlyExternalTokenBudget, change.Policies,
+                change.LearnFromFeedback, change.TrainingConsent, change.AllowedRegions), ct)).ToOkResult();
     }
 }
 
@@ -477,5 +481,75 @@ namespace soft.square.net.WebApi.Modules.Ai.Web.Usage
         private static async Task<Results<Ok<UsageSummary>, ProblemHttpResult>> HandleAsync(ISender sender, CancellationToken ct,
             [FromQuery] int? year = null, [FromQuery] int? month = null) =>
             (await sender.Send(new GetUsageQuery(year, month), ct)).ToOkResult();
+    }
+}
+
+namespace soft.square.net.WebApi.Modules.Ai.Web.DeepReview
+{
+    /// <summary>
+    /// POST /deep-review/{capability} with <c>{ "request": … }</c>: the same request as the capability's own start route (<c>seo</c>, <c>compose</c>,
+    /// <c>analyze</c>), served by the tenant's external provider on purpose. Needs <c>ai.escalate</c>; 403 when the tenant's policy,
+    /// the local-only lock, the provider, its region or the budget does not allow it (it is never served locally instead). 202
+    /// with the job, like any other.
+    /// </summary>
+    public sealed class Start : IEndpoint
+    {
+        /// <summary>The body: <see cref="Request"/> is the capability's own request, exactly as its start route takes it.</summary>
+        public sealed record DeepReviewBody(System.Text.Json.JsonElement Request);
+
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder group) =>
+            group.MapPost("/{capability}", HandleAsync)
+                .RequirePermission(AiPermissions.Escalate)
+                .WithName("Ai_DeepReview")
+                .WithSummary("Start a Deep review: the capability, served by the external provider on purpose (202 with the job id).");
+
+        private static async Task<Results<Accepted<JobStarted>, ProblemHttpResult>> HandleAsync(string capability, DeepReviewBody body,
+            HttpContext context, ITenantContext tenant, ISender sender, CancellationToken ct) =>
+            (await sender.Send(new StartDeepReviewCommand(capability, body.Request, Caller.From(context, tenant)), ct)).ToAcceptedResult(j => $"jobs/{j.JobId}");
+    }
+
+    /// <summary>GET /deep-review/availability: for each capability a Deep review runs, whether the caller may ask for one now, and why not.</summary>
+    public sealed class Availability : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder group) =>
+            group.MapGet("/availability", HandleAsync)
+                .RequirePermission(AiPermissions.Use)
+                .WithName("Ai_DeepReviewAvailability")
+                .WithSummary("Whether a Deep review is possible now, per capability.");
+
+        private static async Task<Results<Ok<IReadOnlyList<DeepReviewAvailability>>, ProblemHttpResult>> HandleAsync(ISender sender, CancellationToken ct) =>
+            (await sender.Send(new GetDeepReviewAvailabilityQuery(), ct)).ToOkResult();
+    }
+}
+
+namespace soft.square.net.WebApi.Modules.Ai.Web.Feedback
+{
+    /// <summary>
+    /// POST /feedback: the editor applied (with the values kept) or dismissed a suggestion of a finished job. Recorded for few-shot
+    /// examples when the tenant has feedback on, with its training consent at that moment; nothing is recorded when it is off.
+    /// </summary>
+    public sealed class Record : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder group) =>
+            group.MapPost("/", HandleAsync)
+                .RequirePermission(AiPermissions.Use)
+                .WithName("Ai_RecordFeedback")
+                .WithSummary("Record what the editor did with a suggestion.");
+
+        private static async Task<Results<Ok<FeedbackResult>, ProblemHttpResult>> HandleAsync(FeedbackRequest request, ISender sender, CancellationToken ct) =>
+            (await sender.Send(new RecordFeedbackCommand(request), ct)).ToOkResult();
+    }
+
+    /// <summary>DELETE /feedback: delete everything recorded for the tenant (its examples go with it); returns how many.</summary>
+    public sealed class Delete : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder group) =>
+            group.MapDelete("/", HandleAsync)
+                .RequirePermission(AiPermissions.Configure)
+                .WithName("Ai_DeleteFeedback")
+                .WithSummary("Delete the tenant's recorded feedback.");
+
+        private static async Task<Results<Ok<int>, ProblemHttpResult>> HandleAsync(ISender sender, CancellationToken ct) =>
+            (await sender.Send(new DeleteFeedbackCommand(), ct)).ToOkResult();
     }
 }

@@ -48,6 +48,13 @@
         <button type="button" class="mud-button-root mud-button-filled mud-button-primary mud-button-small" disabled="@Busy" @onclick="OptimizeAsync">
           @L["Optimize SEO"]
         </button>
+        @if (_deep is { Allowed: true })
+        {
+          <button type="button" class="mud-button-root mud-button-outlined mud-button-primary mud-button-small" disabled="@Busy"
+                  title="@L["Sends the post's text to the external provider your organization set up, after removing e-mails, numbers and keys."]" @onclick="DeepReviewAsync">
+            @L["Deep review"]
+          </button>
+        }
       }
     </div>
 
@@ -74,6 +81,19 @@
 
     @if (_result is not null)
     {
+      @if (_result.External == true || _result.Escalated == true)
+      {
+        <p class="ai-small ai-external" role="status">
+          <span class="mn-chip">@(_result.Escalated == true ? L["Escalated"] : L["External"])</span>
+          @L["Answered by {0}.", _result.ServedBy]
+          @if (_result.Note is { Length: > 0 } resultNote) { <span> @resultNote</span> }
+        </p>
+      }
+      else if (_result.Note is { Length: > 0 } localNote)
+      {
+        <p class="ai-small ai-muted" role="status">@localNote</p>
+      }
+
       @foreach (var patch in _result.Patches.Where(p => p.Values is not null))
       {
         <div class="ai-diff">
@@ -166,6 +186,10 @@
                   disabled="@(Busy || _stale || !CanApply)" title="@(CanApply ? null : L["Applying needs the DynamicFields module."].Value)"
                   @onclick="ApplyAsync">@L["Apply"]</button>
           <button type="button" class="mud-button-root mud-button-outlined mud-button-primary mud-button-small" @onclick="CopyAsync">@L["Copy values"]</button>
+          @if (!_applied && !_dismissed)
+          {
+            <button type="button" class="mud-button-root mud-button-text mud-button-primary mud-button-small" disabled="@Busy" @onclick="DismissAsync">@L["Dismiss"]</button>
+          }
         </div>
         <p class="ai-small ai-muted">@(_applied ? L["Saved to the post."] : L["Apply opens the post's search and sharing values with the proposal filled in; nothing is saved until you save there."])</p>
       }
@@ -193,6 +217,8 @@
   private HashSet<int> _ticked = [];
   private bool _stale;
   private bool _applied;
+  private bool _dismissed;
+  private DeepReviewAvailability? _deep;
   private IAsyncDisposable? _subscription;
   private JobState? _job;
   private System.Text.StringBuilder _text = new();
@@ -233,6 +259,18 @@
     _culture = language.StartsWith("en", StringComparison.OrdinalIgnoreCase) ? "en" : "ar";
   }
 
+  protected override async Task OnInitializedAsync()
+  {
+    try
+    {
+      _deep = (await Api.DeepReviewAvailabilityAsync()).FirstOrDefault(a => a.Capability == "seo");
+    }
+    catch (Exception) when (!_disposed)
+    {
+      _deep = null; // no button: the review is an extra
+    }
+  }
+
   protected override void OnParametersSet()
   {
     // Another post: what was shown belongs to the previous one.
@@ -244,21 +282,65 @@
     }
   }
 
-  private async Task OptimizeAsync()
+  private Task OptimizeAsync() => StartAsync(deepReview: false);
+
+  /// <summary>The same job, answered by the external provider. Asks first: the post's text leaves the organization.</summary>
+  private async Task DeepReviewAsync()
+  {
+    if (!await JS.InvokeAsync<bool>("confirm", L["Send this post's text to the external provider for a deeper review? E-mails, numbers and keys are removed first."].Value)) return;
+    await StartAsync(deepReview: true);
+  }
+
+  private async Task StartAsync(bool deepReview)
   {
     if (PostId is not { } postId) return;
     _result = null;
     _ticked = [];
     _stale = false;
     _applied = false;
+    _dismissed = false;
     _text = new();
     await EnsureSubscribedAsync();
     await RunAsync(async () =>
     {
-      var started = await Api.OptimizeSeoAsync(new SeoRequest { PostId = postId, Culture = _culture });
+      var request = new SeoRequest { PostId = postId, Culture = _culture };
+      var started = deepReview
+        ? await Api.DeepReviewAsync("seo", new DeepReviewBody { Request = JsonSerializer.SerializeToElement(request, JsonSerializerOptions.Web) })
+        : await Api.OptimizeSeoAsync(request);
       _job = new JobState(started.JobId, postId, started.ServedBy, started.Note);
     }, toast: false);
     if (_job is { Finished: false }) StartPolling(_job);
+  }
+
+  /// <summary>Tells the assistant what the editor did with the suggestion. Best effort: a refusal or an off switch is not the editor's problem.</summary>
+  private async Task ReportAsync(string decision, JsonElement? final = null)
+  {
+    if (_job is not { } job || _result?.Patches.FirstOrDefault(p => p.Values is not null) is not { } patch) return;
+    try
+    {
+      await Api.RecordFeedbackAsync(new FeedbackRequest { JobId = job.Id, PatchId = patch.Id, Decision = decision, Final = final });
+    }
+    catch (Exception) when (!_disposed)
+    {
+      // Nothing to show.
+    }
+  }
+
+  private async Task DismissAsync()
+  {
+    _dismissed = true;
+    await ReportAsync("rejected");
+  }
+
+  /// <summary>The values of the proposal's own keys, as the editor saved them.</summary>
+  private JsonElement? KeptValues(JsonElement saved)
+  {
+    if (_result?.Patches.FirstOrDefault(p => p.Values is not null)?.Values is not { Set.ValueKind: JsonValueKind.Object } values
+        || saved.ValueKind != JsonValueKind.Object) return null;
+    var kept = new JsonObject();
+    foreach (var property in values.Set.EnumerateObject())
+      if (saved.TryGetProperty(property.Name, out var value)) kept[property.Name] = JsonNode.Parse(value.GetRawText());
+    return kept.Count == 0 ? null : JsonSerializer.SerializeToElement(kept);
   }
 
   private async Task EnsureSubscribedAsync()
@@ -443,6 +525,7 @@
       }
       if (!response.IsSuccessStatusCode) throw new InvalidOperationException(await SaveErrorAsync(response));
       _applied = true;
+      await ReportAsync("applied", KeptValues(edited.Content));
       await MudTail.ToastAsync(L["Saved."], "success");
     });
   }

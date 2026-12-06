@@ -37,6 +37,15 @@ public sealed class AiProvider : AggregateRoot<int>, ITenantOwned
 
     public bool Enabled { get; private set; }
 
+    /// <summary>Price of a million input tokens in <see cref="Currency"/>, set by the tenant from its contract; null: unknown (no cost is shown).</summary>
+    public decimal? InputPricePerMillion { get; private set; }
+
+    /// <summary>Price of a million output tokens in <see cref="Currency"/>; null: unknown.</summary>
+    public decimal? OutputPricePerMillion { get; private set; }
+
+    /// <summary>The currency of the prices (ISO code, upper case).</summary>
+    public string Currency { get; private set; } = "USD";
+
     /// <summary>The encrypted API key; null when none is set.</summary>
     public string? ProtectedSecret { get; private set; }
 
@@ -50,6 +59,27 @@ public sealed class AiProvider : AggregateRoot<int>, ITenantOwned
 
     /// <summary>Bumped by every change; a concurrency token, so a stale edit fails instead of overwriting.</summary>
     public int Version { get; private set; }
+
+    public const decimal MaxPrice = 100_000m;
+
+    /// <summary>Sets the prices (per million tokens) the usage page turns tokens into cost with. Null prices: no cost is shown.</summary>
+    public void SetPrices(decimal? inputPerMillion, decimal? outputPerMillion, string? currency, DateTimeOffset now)
+    {
+        if (inputPerMillion is < 0 or > MaxPrice || outputPerMillion is < 0 or > MaxPrice)
+            throw new DomainException($"A price is 0 to {MaxPrice} per million tokens.");
+        var code = string.IsNullOrWhiteSpace(currency) ? "USD" : currency.Trim().ToUpperInvariant();
+        if (code.Length != 3 || !code.All(char.IsAsciiLetterUpper)) throw new DomainException("The currency is a three-letter code such as USD or EUR.");
+        InputPricePerMillion = inputPerMillion;
+        OutputPricePerMillion = outputPerMillion;
+        Currency = code;
+        Touch(now);
+    }
+
+    /// <summary>The estimated cost of a call in <see cref="Currency"/>; null when the provider is local or has no prices.</summary>
+    public decimal? CostOf(long inputTokens, long outputTokens) =>
+        IsLocal || (InputPricePerMillion is null && OutputPricePerMillion is null)
+            ? null
+            : (inputTokens * (InputPricePerMillion ?? 0m) + outputTokens * (OutputPricePerMillion ?? 0m)) / 1_000_000m;
 
     public bool IsLocal => ProviderKinds.IsLocal(Kind);
 

@@ -45,6 +45,14 @@ public sealed class AiRoutes : ICarterModule
         Jobs.GetResult.Map(jobs);
         Jobs.Cancel.Map(jobs);
 
+        var deepReview = app.MapGroup("/deep-review").WithTags("DeepReview").AddEndpointFilter<AiProblemsFilter>();
+        DeepReview.Availability.Map(deepReview);
+        DeepReview.Start.Map(deepReview);
+
+        var feedback = app.MapGroup("/feedback").WithTags("Feedback").AddEndpointFilter<AiProblemsFilter>();
+        Feedback.Record.Map(feedback);
+        Feedback.Delete.Map(feedback);
+
         var providers = app.MapGroup("/providers").WithTags("Providers").AddEndpointFilter<AiProblemsFilter>();
         Providers.List.Map(providers);
         Providers.Create.Map(providers);

@@ -33,7 +33,7 @@ The module's id, route prefix and database schema are `ai`.
 | --- | --- |
 | `ai.use` | asking the assistant (start, follow, read and cancel your own jobs); shows the studio's Assistant panel |
 | `ai.configure` | the tenant's providers, keys, policies, budget and usage |
-| `ai.escalate` | reserved for escalating a call to an external provider (A4) |
+| `ai.escalate` | the **Deep review** action, and the automatic retry on an external provider when the local answer fails validation (A4); without it nothing is ever sent outside |
 | `ai.behavior.read` | reserved for the behavior analytics (A5) |
 
 ## API (under `/api/ai`)
@@ -61,7 +61,11 @@ The module's id, route prefix and database schema are `ai`.
 | `PUT /providers/{id}/secret`, `POST /providers/{id}/secret/clear` | `ai.configure` | set or remove the key (write-only: only its last 4 characters are shown) |
 | `POST /providers/{id}/test`, `POST /providers/default/test` | `ai.configure` | a tiny call to the provider, or to the operator's Ollama |
 | `GET/PUT /settings` | `ai.configure` | the local-only lock, the monthly external token budget, a policy per capability |
-| `GET /usage?year=&month=` | `ai.configure` | calls, failures, tokens and average time per capability and model |
+| `GET /usage?year=&month=` | `ai.configure` | calls, failures, tokens, average time, escalations and external cost per capability and model; the month's external cost per currency |
+| `POST /deep-review/{capability}` `{ request }` | `ai.escalate` | 202 `{ jobId, ... }`: the same job as the capability's own route (`seo`, `compose`, `analyze`), answered by the external provider; 403 under the lock, an `Off`/`Local` policy, no key, a region outside the list or an exhausted budget. Never falls back to the local model |
+| `GET /deep-review/availability` | `ai.use` | `[ { capability, allowed, reason } ]` for the panel's button |
+| `POST /feedback` `{ jobId, patchId, decision, final? }` | `ai.use` | `{ recorded, disposition, reason }`: the editor `applied` (final values sent) or `rejected` a suggestion of a finished job of their own; the draft comes from the job, not the client |
+| `DELETE /feedback` | `ai.configure` | removes every record the tenant's feedback has kept; returns the count |
 
 A job belongs to the user who started it: anyone else (another user, another tenant) gets 404.
 
@@ -312,6 +316,47 @@ Live messages:
 `seq` is the chunk's number within its job. It travels in the payload rather than as the topic sequence because
 `user:{id}` is shared by every job, and the live channel drops a topic sequence it has already seen.
 
+## Feedback, examples and the external teacher (phase A4)
+
+**Feedback.** When an editor applies a SEO suggestion (with what they saved) or dismisses it, the panel reports it.
+The server records the draft, the final values, the disposition (`accepted`, `edited`, `rejected`, decided by comparing
+the normalized values), the language, a hash and a short redacted summary of the input, what served it and whether it
+was external, and the tenant's **training consent as it was at that moment**. Nothing is recorded when the tenant turned
+*Learn from feedback* off. A suggestion is recorded once; records expire after `Ai:FeedbackRetentionDays`.
+
+**Few-shot.** The SEO prompt gets up to `Ai:FewShotExamples` of the tenant's own accepted or edited pairs (never
+rejected ones, never another tenant's), the ones sharing the most words with the post.
+
+**Escalation.** Only under the tenant's own policy and permission, and never silently:
+- *Deep review* (`ai.escalate`) runs the job on the external provider of the capability's policy. It needs policy
+  `Local then external` or `External`, the local-only lock **off**, a provider with a key, a region the tenant allows,
+  and budget left. Otherwise it is refused (403), never served locally instead.
+- Under `Local then external`, a local answer that still fails validation after its repair round is retried once
+  externally, only when the user holds `ai.escalate` and the same conditions hold. The result says `escalated`,
+  `external` and a note; if the external try fails, the local answer is kept with a note.
+- The local-only lock always wins.
+
+**Redaction.** Everything sent to an external provider passes `RedactingChatClient` first: e-mails, URLs' user info
+and secret parameters, API keys, bearer tokens, JWTs, IBANs and long digit runs are replaced by placeholders.
+
+**Residency.** The tenant lists the regions an external provider may be in (*Settings*); a provider outside the list,
+or without a region when a list is set, is refused. An empty list allows any.
+
+**Providers and cost.** `openai` (`max_completion_tokens`) and `openai-compatible` (`max_tokens`) speak the chat
+completions wire format directly (no vendor SDK, so the module still unloads). A provider can carry a price per million
+input and output tokens and a currency; each external call is metered with its cost, and the usage page shows
+escalations, the cost per line and the month's external cost per currency (calls with no price are counted apart).
+
+**Settings fields.** `learnFromFeedback` (default on), `trainingConsent` (`none`: prompts only, `ownAdapter`,
+`contribute`; not allowed while learning is off), `allowedRegions`.
+
+**Migration.** `FeedbackAndEscalation` (all four engines): the `feedback` table, provider prices and currency, usage
+cost, currency and trigger, and the three settings columns.
+
+**Tests.** Escalation is refused under the lock, without the permission, under `Off`/`Local`, with no key, in a
+foreign region and over budget; no feedback is recorded when learning is off; the OpenAI adapter and the redaction
+run against a local fake server with test keys only (no real provider is ever called); the module still unloads.
+
 ## Settings (Host Modules page)
 
 | Key | Default | |
@@ -328,6 +373,8 @@ Live messages:
 | `Ai:GroundingPassages` | `3` | related posts given to compose as context (0 to 5; 0: none) |
 | `Ai:GroundingPassageChars` | `400` | characters of each passage |
 | `Ai:KeywordVotePosts` | `5` | similar published posts that vote on keyword suggestions (0 to 10; 0: no votes) |
+| `Ai:FeedbackRetentionDays` | `365` | how long a feedback record is kept (purged on the way); the tenant can also delete them all |
+| `Ai:FewShotExamples` / `FewShotChars` / `FewShotCandidates` | `2` / `600` / `40` | accepted pairs put in a prompt, characters of each, newest kept pairs the best matches are picked from (0 examples: off) |
 
 ## Client
 
@@ -459,11 +506,12 @@ http://localhost:5080/scalar. Data stays in the Docker volumes `ai-playground-da
 
 ## Not in this version
 
-- **External providers (A4).** OpenAI, Azure OpenAI and OpenAI-compatible can be configured, but calls to them are
-  served locally with a note. Escalation, redaction and residency rules come with them.
+- **Azure OpenAI.** `openai` and `openai-compatible` are served (below); Azure's own URL and key scheme is not.
+- **Dataset export, fine-tuning and behavior events** (A6, A5). The feedback is kept in a training-ready shape with the
+  consent it was captured under, but nothing reads it for training yet.
 - **Search S2 grounding** needs a Search that has `similar-text`; an older Search is served by the S1 stand-in.
 - **Votes need tagged posts.** A tenant with few published posts that carry Keyword values gets few or no votes (the
-  answer is then the model's alone). Learning from what editors accept or edit, and few-shot examples, come with A4.
+  answer is then the model's alone).
 - **Analysis of unsaved studio state.** The model sees the saved design of the view; a part that exists only in the
   studio's unsaved edits is refused by the studio when applied.
 - **Keywords applied for you.** Matches are offered, never chosen: the editor ticks them or uses the picker, and

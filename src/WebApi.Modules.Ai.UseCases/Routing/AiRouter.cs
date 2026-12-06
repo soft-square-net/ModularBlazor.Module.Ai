@@ -14,8 +14,15 @@ namespace soft.square.net.WebApi.Modules.Ai.UseCases.Routing;
 /// operator's local Ollama. <see cref="Note"/> says why the route differs from the policy (lock, budget, not available).
 /// </summary>
 public sealed record RouteDecision(string Kind, int? ProviderId, string Endpoint, string Model, bool External,
-    string? ProtectedSecret, string? Note)
+    string? ProtectedSecret, string? Note, string? Region = null, decimal? InputPricePerMillion = null, decimal? OutputPricePerMillion = null,
+    string? Currency = null, RoutingMode PolicyMode = RoutingMode.Local)
 {
+    /// <summary>The estimated cost of a call on this route; null when it is local or the provider has no prices.</summary>
+    public decimal? CostOf(long inputTokens, long outputTokens) =>
+        !External || (InputPricePerMillion is null && OutputPricePerMillion is null)
+            ? null
+            : (inputTokens * (InputPricePerMillion ?? 0m) + outputTokens * (OutputPricePerMillion ?? 0m)) / 1_000_000m;
+
     /// <summary>What the result says served it, e.g. <c>ollama:qwen3:8b</c>.</summary>
     public string ServedBy => $"{Kind}:{Model}";
 }
@@ -28,7 +35,10 @@ public sealed record RouteDecision(string Kind, int? ProviderId, string Endpoint
 /// <item>The local-only lock wins: nothing goes external while it is on (the call is served locally).</item>
 /// <item>An external route needs an enabled external provider with a key, a kind this deployment supports, and budget
 /// left this month; when one of these is missing the call is served locally and <see cref="RouteDecision.Note"/> says
-/// why. Never the other way round: a local route never becomes external here (escalation is explicit, A4).</item>
+/// why. Never the other way round: a local route never becomes external here. Going external from a local route is
+/// <see cref="EscalationAsync"/>, which is asked for explicitly (Deep review, or a failed check under
+/// <c>local-then-external</c>) and refuses instead of falling back.</item>
+/// <item>The residency rule: when the tenant lists allowed regions, a provider outside them (or with no region) is not used.</item>
 /// <item>The local route is the policy's local provider when it names one (enabled, local), else the operator's Ollama.</item>
 /// </list>
 /// </summary>
@@ -67,6 +77,9 @@ public sealed class AiRouter(IReadRepository<AiSettings> settings, IReadReposito
         if (provider is null || !provider.Enabled || provider.IsLocal) return (null, "external provider unavailable");
         if (!provider.HasSecret) return (null, "external provider has no API key");
         if (!clients.Supports(provider.Kind)) return (null, $"provider kind '{provider.Kind}' is not available in this version");
+        if (!tenant.AllowsRegion(provider.Region))
+            return (null, provider.Region is null ? "the tenant limits data to some regions and the provider's region is unknown"
+                : $"provider region '{provider.Region}' is not one of the tenant's allowed regions");
         if (tenant.MonthlyExternalTokenBudget is not { } budget) return (null, "no external budget");
 
         var now = clock.GetUtcNow();
@@ -75,7 +88,32 @@ public sealed class AiRouter(IReadRepository<AiSettings> settings, IReadReposito
         if (used >= budget) return (null, "external budget used up");
 
         return (new RouteDecision(provider.Kind, provider.Id, provider.Endpoint, provider.ModelFor(structured), External: true,
-            provider.ProtectedSecret, null), "");
+            provider.ProtectedSecret, null, provider.Region, provider.InputPricePerMillion, provider.OutputPricePerMillion, provider.Currency, policy.Mode), "");
+    }
+
+    /// <summary>
+    /// The external route for one explicit escalation: a Deep review, or the single external try after a local answer failed
+    /// validation under <c>local-then-external</c>. It never falls back to local (the caller decides what to do when it is
+    /// refused) and is refused when:
+    /// <list type="bullet">
+    /// <item>the capability's policy is not <c>local-then-external</c> or <c>external</c> (local and off never go out);</item>
+    /// <item>the tenant's local-only lock is on (the lock always wins);</item>
+    /// <item>the policy names no enabled provider with a key, of a kind this deployment can call, in an allowed region;</item>
+    /// <item>this month's external budget is used up (or none is set).</item>
+    /// </list>
+    /// Permission (<c>ai.escalate</c>) is the caller's to check, with the user in hand.
+    /// </summary>
+    public async Task<Result<RouteDecision>> EscalationAsync(string capability, CancellationToken ct)
+    {
+        if (!Capabilities.IsKnown(capability)) return Result<RouteDecision>.Invalid(new ValidationError(nameof(capability), $"Unknown capability '{capability}'."));
+        var tenant = await settings.FirstOrDefaultAsync(new TenantSettingsSpec(), ct) ?? AiSettings.Default();
+        var policy = tenant.PolicyFor(capability);
+        if (policy.Mode is not (RoutingMode.LocalThenExternal or RoutingMode.External))
+            return Result<RouteDecision>.Forbidden($"The tenant's policy for '{capability}' does not allow an external provider.");
+        if (tenant.LocalOnly) return Result<RouteDecision>.Forbidden("The tenant's local-only lock is on: nothing is sent to an external provider.");
+
+        var (route, refusal) = await ExternalAsync(tenant, policy, Capabilities.IsStructured(capability), ct);
+        return route is not null ? route : Result<RouteDecision>.Forbidden($"An external review is not possible: {refusal}.");
     }
 
     private async Task<Result<RouteDecision>> LocalAsync(CapabilityPolicy policy, bool structured, string? note, CancellationToken ct)
@@ -84,13 +122,13 @@ public sealed class AiRouter(IReadRepository<AiSettings> settings, IReadReposito
         {
             var provider = await providers.FirstOrDefaultAsync(new ProviderByIdSpec(id), ct);
             if (provider is { Enabled: true, IsLocal: true } && clients.Supports(provider.Kind))
-                return new RouteDecision(provider.Kind, provider.Id, provider.Endpoint, provider.ModelFor(structured), false, null, note);
+                return new RouteDecision(provider.Kind, provider.Id, provider.Endpoint, provider.ModelFor(structured), false, null, note, PolicyMode: policy.Mode);
             note = note is null ? "local provider unavailable" : $"{note}; local provider unavailable";
         }
 
         var ollama = options.Value.Ollama;
         if (string.IsNullOrWhiteSpace(ollama.Endpoint) || !clients.Supports(ProviderKinds.Ollama))
             return Result<RouteDecision>.Unavailable("No local model is configured: set Ai:Ollama:Endpoint, or add a local provider for the tenant.");
-        return new RouteDecision(ProviderKinds.Ollama, null, ollama.Endpoint.TrimEnd('/'), ollama.ModelFor(structured), false, null, note);
+        return new RouteDecision(ProviderKinds.Ollama, null, ollama.Endpoint.TrimEnd('/'), ollama.ModelFor(structured), false, null, note, PolicyMode: policy.Mode);
     }
 }

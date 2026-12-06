@@ -45,6 +45,35 @@
           </div>
         </div>
 
+        <div class="mud-input-control ai-wide">
+          <label class="mud-input-label" for="ai-regions">@L["Regions an external provider may be in"]</label>
+          <div class="mud-input-wrapper mud-input-wrapper--dense">
+            <input id="ai-regions" class="mud-input-slot" @bind="_regions" maxlength="200" placeholder="eu, me" />
+          </div>
+          <div class="mud-input-helper-text">@L["Comma-separated. Empty: any region. A provider outside the list, or without a region when the list is set, is never used."]</div>
+        </div>
+
+        <label class="ai-check">
+          <input type="checkbox" @bind="_learn" />
+          <span>@L["Learn from feedback: keep what editors accept, edit or dismiss, to improve suggestions"]</span>
+        </label>
+        <div class="mud-input-control ai-narrow">
+          <label class="mud-input-label" for="ai-consent">@L["What the kept feedback may be used for"]</label>
+          <div class="mud-input-wrapper mud-input-wrapper--dense">
+            <select id="ai-consent" class="mud-input-slot ai-select" @bind="_consent" disabled="@(!_learn)">
+              <option value="0">@L["Examples in this organization's prompts only"]</option>
+              <option value="1">@L["Also training this organization's own adapter"]</option>
+              <option value="2">@L["Also contributing to shared training"]</option>
+            </select>
+          </div>
+          <div class="mud-input-helper-text">@L["Kept for {0} days, then removed. The choice at the time of each record is stored with it.", 365]</div>
+        </div>
+        <div class="ai-row-actions">
+          <button type="button" class="mud-button-root mud-button-outlined mud-button-error mud-button-small" disabled="@Busy" @onclick="DeleteFeedbackAsync">
+            @L["Delete all kept feedback"]
+          </button>
+        </div>
+
         <div class="ai-table-wrap">
           <table class="ai-table">
             <thead>
@@ -152,6 +181,21 @@
             <label class="mud-input-label" for="ai-p-region">@L["Region (optional)"]</label>
             <div class="mud-input-wrapper"><input id="ai-p-region" class="mud-input-slot" @bind="_form.Region" maxlength="50" placeholder="eu" /></div>
           </div>
+          @if (_form.Kind is "openai" or "openai-compatible")
+          {
+            <div class="mud-input-control">
+              <label class="mud-input-label" for="ai-p-in">@L["Price per million input tokens (optional)"]</label>
+              <div class="mud-input-wrapper"><input id="ai-p-in" type="number" min="0" step="any" class="mud-input-slot" @bind="_form.InputPrice" /></div>
+            </div>
+            <div class="mud-input-control">
+              <label class="mud-input-label" for="ai-p-out">@L["Price per million output tokens (optional)"]</label>
+              <div class="mud-input-wrapper"><input id="ai-p-out" type="number" min="0" step="any" class="mud-input-slot" @bind="_form.OutputPrice" /></div>
+            </div>
+            <div class="mud-input-control">
+              <label class="mud-input-label" for="ai-p-cur">@L["Currency"]</label>
+              <div class="mud-input-wrapper"><input id="ai-p-cur" class="mud-input-slot" @bind="_form.Currency" maxlength="3" placeholder="USD" /></div>
+            </div>
+          }
           <label class="ai-check"><input type="checkbox" @bind="_form.Enabled" /><span>@L["Enabled"]</span></label>
         </div>
         <div class="ai-row-actions">
@@ -251,7 +295,8 @@
           <table class="ai-table">
             <thead>
               <tr><th>@L["Capability"]</th><th>@L["Model"]</th><th class="ai-num">@L["Calls"]</th><th class="ai-num">@L["Failed"]</th>
-                <th class="ai-num">@L["Tokens in"]</th><th class="ai-num">@L["Tokens out"]</th><th class="ai-num">@L["Average time"]</th></tr>
+                <th class="ai-num">@L["Tokens in"]</th><th class="ai-num">@L["Tokens out"]</th><th class="ai-num">@L["Average time"]</th>
+                <th class="ai-num">@L["Escalations"]</th><th class="ai-num">@L["Cost"]</th></tr>
             </thead>
             <tbody>
               @foreach (var line in _usage.Lines)
@@ -264,11 +309,23 @@
                   <td class="ai-num">@line.InputTokens.ToString("N0")</td>
                   <td class="ai-num">@line.OutputTokens.ToString("N0")</td>
                   <td class="ai-num">@L["{0} s", (line.AverageMs / 1000.0).ToString("0.0")]</td>
+                  <td class="ai-num">@((line.Escalations ?? 0).ToString("N0"))</td>
+                  <td class="ai-num">@(line.External ? (line.Cost is { } cost ? $"{cost:0.####} {line.Currency}" : L["not priced"].Value) : "")</td>
                 </tr>
               }
             </tbody>
           </table>
         </div>
+        @if (_usage.ExternalCalls is > 0)
+        {
+          <p class="mud-typography mud-typography-body2" role="status">
+            @L["External cost this month: {0}", _usage.ExternalCost is { Count: > 0 } totals ? string.Join(", ", totals.Select(t => $"{t.Cost:0.####} {t.Currency}")) : L["none priced"].Value]
+            @if (_usage.UnpricedExternalCalls is > 0)
+            {
+              <span class="ai-muted"> · @L["{0} external calls have no price set.", _usage.UnpricedExternalCalls]</span>
+            }
+          </p>
+        }
       }
     </section>
   }
@@ -284,11 +341,14 @@
   private static readonly string[] CapabilityKeys = ["seo", "compose", "analyze", "keywords", "format", "media", "seo-defaults"];
 
   private static readonly (string Kind, string Name)[] Kinds =
-    [("ollama", "Ollama (local)"), ("openai", "OpenAI"), ("azure-openai", "Azure OpenAI"), ("openai-compatible", "OpenAI-compatible")];
+    [("ollama", "Ollama (local)"), ("openai", "OpenAI"), ("openai-compatible", "OpenAI-compatible")];
 
   private SettingsDto? _settings;
   private bool _localOnly = true;
   private long? _budget;
+  private bool _learn = true;
+  private int _consent;
+  private string? _regions;
   private List<PolicyRow> _policies = [];
   private List<ProviderDto> _providers = [];
   private readonly Dictionary<int, ProviderTestResult> _tests = [];
@@ -318,6 +378,9 @@
     _settings = settings;
     _localOnly = settings.LocalOnly;
     _budget = settings.MonthlyExternalTokenBudget;
+    _learn = settings.LearnFromFeedback ?? true;
+    _consent = settings.TrainingConsent ?? 0;
+    _regions = settings.AllowedRegions is { Count: > 0 } regions ? string.Join(", ", regions) : null;
     _policies = [.. CapabilityKeys.Select(key => settings.Policies.FirstOrDefault(p => p.Capability == key) is { } p
       ? new PolicyRow(key) { Mode = p.Mode, LocalProviderId = p.LocalProviderId, ExternalProviderId = p.ExternalProviderId }
       : new PolicyRow(key))];
@@ -330,6 +393,9 @@
       Version = _settings!.Version,
       LocalOnly = _localOnly,
       MonthlyExternalTokenBudget = _budget,
+      LearnFromFeedback = _learn,
+      TrainingConsent = _learn ? _consent : 0,
+      AllowedRegions = [.. (_regions ?? "").Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)],
       Policies = [.. _policies.Select(p => new PolicyDto
       {
         Capability = p.Capability,
@@ -341,6 +407,16 @@
     Show(await Api.UpdateSettingsAsync(change));
     await MudTail.ToastAsync(L["Saved."], "success");
   });
+
+  private async Task DeleteFeedbackAsync()
+  {
+    if (!await JS.InvokeAsync<bool>("confirm", L["Delete everything kept from editors' feedback? This cannot be undone."].Value)) return;
+    await RunAsync(async () =>
+    {
+      await Api.DeleteFeedbackAsync();
+      await MudTail.ToastAsync(L["Deleted."], "success");
+    });
+  }
 
   private Task<bool> TestDefaultAsync() => RunAsync(async () => _defaultTest = await Api.TestDefaultProviderAsync());
 
@@ -367,7 +443,8 @@
     var fields = new ProviderFields
     {
       Name = _form!.Name, Kind = _form.Kind, Endpoint = Blank(_form.Endpoint), Region = Blank(_form.Region),
-      ChatModel = _form.ChatModel, StructuredModel = Blank(_form.StructuredModel), Enabled = _form.Enabled
+      ChatModel = _form.ChatModel, StructuredModel = Blank(_form.StructuredModel), Enabled = _form.Enabled,
+      InputPricePerMillion = _form.InputPrice, OutputPricePerMillion = _form.OutputPrice, Currency = Blank(_form.Currency)
     };
     var saved = _form.Id is { } id
       ? await Api.UpdateProviderAsync(id, new ProviderChange { Version = _form.Version, Fields = fields })
@@ -455,12 +532,16 @@
     public string ChatModel { get; set; } = "";
     public string? StructuredModel { get; set; }
     public bool Enabled { get; set; }
+    public double? InputPrice { get; set; }
+    public double? OutputPrice { get; set; }
+    public string? Currency { get; set; }
     public string? SecretHint { get; init; }
 
     public static ProviderForm From(ProviderDto p) => new()
     {
       Id = p.Id, Version = p.Version, Name = p.Name, Kind = p.Kind, Endpoint = p.Endpoint, Region = p.Region,
-      ChatModel = p.ChatModel, StructuredModel = p.StructuredModel, Enabled = p.Enabled, SecretHint = p.SecretHint
+      ChatModel = p.ChatModel, StructuredModel = p.StructuredModel, Enabled = p.Enabled, SecretHint = p.SecretHint,
+      InputPrice = p.InputPricePerMillion, OutputPrice = p.OutputPricePerMillion, Currency = p.Currency
     };
   }
 }

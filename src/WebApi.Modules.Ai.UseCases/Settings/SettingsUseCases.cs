@@ -15,8 +15,12 @@ public sealed record PolicyDto(string Capability, RoutingMode Mode, int? LocalPr
 /// (UTC). <see cref="DefaultLocalModel"/>: the operator's Ollama model, the local default (null: none configured).
 /// <see cref="Version"/> is 0 until someone saves settings.
 /// </summary>
+/// <param name="LearnFromFeedback">Editors' decisions are recorded and a tenant's accepted pairs become few-shot examples.</param>
+/// <param name="TrainingConsent">What recorded feedback may be used for beyond few-shot examples (none, own adapter, contribute).</param>
+/// <param name="AllowedRegions">Regions external providers may process the tenant's data in; empty: no rule.</param>
 public sealed record SettingsDto(bool LocalOnly, long? MonthlyExternalTokenBudget, long ExternalTokensThisMonth, IReadOnlyList<PolicyDto> Policies,
-    string? DefaultLocalModel, int Version);
+    string? DefaultLocalModel, int Version, bool LearnFromFeedback = true, TrainingConsent TrainingConsent = TrainingConsent.None,
+    IReadOnlyList<string>? AllowedRegions = null);
 
 public sealed record GetSettingsQuery : IQuery<Result<SettingsDto>>;
 
@@ -31,7 +35,8 @@ public sealed class GetSettingsHandler(IReadRepository<AiSettings> settings, IRe
 }
 
 /// <summary>Save the tenant's settings. <paramref name="Version"/> is the version the caller read (0 for the first save).</summary>
-public sealed record UpdateSettingsCommand(int Version, bool LocalOnly, long? MonthlyExternalTokenBudget, IReadOnlyList<PolicyDto> Policies)
+public sealed record UpdateSettingsCommand(int Version, bool LocalOnly, long? MonthlyExternalTokenBudget, IReadOnlyList<PolicyDto> Policies,
+    bool LearnFromFeedback = true, TrainingConsent TrainingConsent = TrainingConsent.None, IReadOnlyList<string>? AllowedRegions = null)
     : ICommand<Result<SettingsDto>>;
 
 public sealed class UpdateSettingsHandler(IRepository<AiSettings> settings, IReadRepository<AiProvider> providers, IReadRepository<AiUsageRecord> usage,
@@ -64,7 +69,16 @@ public sealed class UpdateSettingsHandler(IRepository<AiSettings> settings, IRea
             .ToList();
         var isNew = tenant is null;
         tenant ??= AiSettings.Default();
-        tenant.Update(access.UserId ?? "", command.LocalOnly, command.MonthlyExternalTokenBudget, changes, clock.GetUtcNow());
+        try
+        {
+            tenant.Update(access.UserId ?? "", command.LocalOnly, command.MonthlyExternalTokenBudget, changes, clock.GetUtcNow(),
+                command.LearnFromFeedback, command.TrainingConsent, command.AllowedRegions);
+        }
+        catch (DomainException e)
+        {
+            return Result<SettingsDto>.Invalid(new ValidationError("settings", e.Message));
+        }
+
         if (isNew) await settings.AddAsync(tenant, ct);
         else await settings.UpdateAsync(tenant, ct);
         return await SettingsView.FromAsync(tenant, usage, options.Value, clock, ct);
@@ -84,6 +98,7 @@ internal static class SettingsView
             .Select(p => new PolicyDto(p.Capability, p.Mode, p.LocalProviderId, p.ExternalProviderId))
             .ToList();
         var model = string.IsNullOrWhiteSpace(options.Ollama.Endpoint) ? null : options.Ollama.ChatModel;
-        return new SettingsDto(tenant.LocalOnly, tenant.MonthlyExternalTokenBudget, external, policies, model, tenant.Version);
+        return new SettingsDto(tenant.LocalOnly, tenant.MonthlyExternalTokenBudget, external, policies, model, tenant.Version,
+            tenant.LearnFromFeedback, tenant.TrainingConsent, tenant.RegionList);
     }
 }

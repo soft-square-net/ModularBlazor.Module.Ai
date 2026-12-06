@@ -14,7 +14,8 @@ namespace soft.square.net.WebApi.Modules.Ai.UseCases.Seo;
 /// </summary>
 public static partial class SeoPrompt
 {
-    public static IReadOnlyList<ChatMessage> Build(PostForAi post, JsonObject current, JsonObject groupSchema, string culture, int maxChars)
+    public static IReadOnlyList<ChatMessage> Build(PostForAi post, JsonObject current, JsonObject groupSchema, string culture, int maxChars,
+        IReadOnlyList<Feedback.FeedbackExample>? examples = null)
     {
         var language = culture.StartsWith("ar", StringComparison.OrdinalIgnoreCase) ? "Modern Standard Arabic" : "English";
         var system = $"""
@@ -40,7 +41,7 @@ public static partial class SeoPrompt
         }
 
         var user = $"""
-            The values to write, as JSON Schema:
+            {Feedback.FewShotPrompt.Block(examples ?? [])}The values to write, as JSON Schema:
             {groupSchema.ToJsonString()}
 
             Their current values (improve them, or write them if they are empty):

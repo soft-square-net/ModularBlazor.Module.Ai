@@ -28,7 +28,8 @@ public sealed class UsageTally
 public sealed record CapabilityRun(AiJob Job, JsonElement Request, CallerCredentials Caller, IChatClient Chat, IJobOutput Output, UsageTally Usage);
 
 /// <summary>What a capability produced: suggestions and issues, and whether the answer failed validation (for metering).</summary>
-public sealed record CapabilityOutcome(IReadOnlyList<SuggestionPatch> Patches, IReadOnlyList<AiIssue> Issues, bool Invalid = false);
+public sealed record CapabilityOutcome(IReadOnlyList<SuggestionPatch> Patches, IReadOnlyList<AiIssue> Issues, bool Invalid = false,
+    FeedbackContext? Context = null);
 
 /// <summary>
 /// One thing the assistant can do (<see cref="Core.Capabilities"/>), run by the job runner once the GPU gate lets it in.
