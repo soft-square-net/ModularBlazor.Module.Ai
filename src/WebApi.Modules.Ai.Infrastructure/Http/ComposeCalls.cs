@@ -227,9 +227,9 @@ public sealed class ContentDesignerDesigns(HttpClient http, IOptions<AiOptions> 
 /// <summary>
 /// <see cref="IGroundingSource"/> over Search S1 (BM25): <c>POST /api/search/related { postId, culture, take }</c> for a published post,
 /// else <c>POST /api/search/query { text, culture }</c> with the post's title (a draft is not in the index yet). Search's snippets
-/// are plain runs of text. Best effort: anything but an answer is an empty list. Search S2's <c>similar-text</c> replaces this class.
+/// are plain runs of text. Best effort: anything but an answer is an empty list. S2's <c>similar-text</c> is asked first (hybrid, by the text being written); these S1 calls serve a Search that does not have it yet.
 /// </summary>
-public sealed class SearchGrounding(HttpClient http, IOptions<AiOptions> options) : ModuleCall(http, options), IGroundingSource
+public sealed class SearchGrounding(HttpClient http, IOptions<AiOptions> settings) : ModuleCall(http, settings), IGroundingSource
 {
     protected override string Module => "Search";
 
@@ -237,6 +237,25 @@ public sealed class SearchGrounding(HttpClient http, IOptions<AiOptions> options
     {
         try
         {
+            // S2: the passages most like the text being written, found by meaning and words together (hybrid), in the text's language.
+            if (query.Text.Trim().Length >= 20)
+            {
+                var chars = Math.Clamp(settings.Value.GroundingPassageChars, 100, 1000);
+                using var similar = await SendAsync(HttpMethod.Post, "/api/search/similar-text", new
+                {
+                    text = query.Text.Length <= 4000 ? query.Text.Trim() : query.Text[..4000],
+                    culture = query.Culture,
+                    maxPassages = Math.Clamp(query.Take + 1, 1, 10),
+                    maxPosts = Math.Clamp(query.Take + 1, 1, 10),
+                    maxPassageChars = chars,
+                    maxTotalChars = Math.Clamp((query.Take + 1) * chars, 200, 8000)
+                }, caller, ct);
+                if (similar.IsSuccessStatusCode)
+                    return SimilarPassages(await similar.Content.ReadFromJsonAsync<JsonElement>(Json, ct), query.PostId, query.Take);
+                // A Search without S2 (404 or 405) is still served by the S1 stand-in below; any other answer is no grounding.
+                if (similar.StatusCode is not (HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed)) return [];
+            }
+
             using var related = await SendAsync(HttpMethod.Post, "/api/search/related", new { postId = query.PostId, culture = query.Culture, take = query.Take }, caller, ct);
             if (related.IsSuccessStatusCode)
                 return Hits(await related.Content.ReadFromJsonAsync<JsonElement>(Json, ct), query.PostId, query.Take);
@@ -253,6 +272,24 @@ public sealed class SearchGrounding(HttpClient http, IOptions<AiOptions> options
         {
             return [];
         }
+    }
+
+    /// <summary>The passages of a <c>similar-text</c> answer (<c>{ mode, passages: [{ postId, title, text }] }</c>); the post itself is left out.</summary>
+    public static IReadOnlyList<GroundingPassage> SimilarPassages(JsonElement answer, int exceptPostId, int take)
+    {
+        if (answer.ValueKind != JsonValueKind.Object || !answer.TryGetProperty("passages", out var list) || list.ValueKind != JsonValueKind.Array) return [];
+        var passages = new List<GroundingPassage>();
+        foreach (var hit in list.EnumerateArray())
+        {
+            var postId = hit.TryGetProperty("postId", out var p) && p.TryGetInt32(out var id) ? id : 0;
+            if (postId == exceptPostId && postId != 0) continue;
+            var title = hit.TryGetProperty("title", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString()! : "";
+            var text = hit.TryGetProperty("text", out var x) && x.ValueKind == JsonValueKind.String ? x.GetString()! : "";
+            if (text.Length == 0) continue;
+            passages.Add(new GroundingPassage(title, text, postId == 0 ? null : postId));
+            if (passages.Count >= take) break;
+        }
+        return passages;
     }
 
     /// <summary>The first line or the first words of the seed: the title, which is what a draft is searched by.</summary>

@@ -247,12 +247,62 @@ public sealed class ComposeCallsTests
             ? (HttpStatusCode.NotFound, "{}")
             : (HttpStatusCode.OK, $$"""{ "page": 1, "pageSize": 4, "total": 2, "items": {{Related}} }"""));
 
-        var passages = await Grounding(stub).PassagesAsync(new GroundingQuery(7, "Floods hit the delta", "en", 3), Caller, CancellationToken.None);
+        var passages = await Grounding(stub).PassagesAsync(new GroundingQuery(7, "Floods hit delta", "en", 3), Caller, CancellationToken.None);
 
         passages.Single().Title.ShouldBe("Delta floods");
         stub.Seen[1].RequestUri!.AbsolutePath.ShouldBe("/api/search/query");
         using var body = JsonDocument.Parse(stub.Bodies[1]!);
-        body.RootElement.GetProperty("text").GetString().ShouldBe("Floods hit the delta");
+        body.RootElement.GetProperty("text").GetString().ShouldBe("Floods hit delta");
+    }
+
+    private const string Similar = """
+        { "mode": "hybrid", "culture": "en", "posts": [],
+          "passages": [ { "publicId": "a", "postId": 7, "title": "The post itself", "text": "own text", "score": 0.9 },
+                        { "publicId": "b", "postId": 3, "title": "Delta floods", "text": "Villages flooded in 2019.", "score": 0.8 },
+                        { "publicId": "c", "postId": 4, "title": "Empty", "text": "", "score": 0.7 } ] }
+        """;
+
+    [Fact]
+    public async Task Grounds_through_similar_text_by_the_text_being_written_and_leaves_the_post_itself_out()
+    {
+        var stub = new Stub(_ => (HttpStatusCode.OK, Similar));
+        var seed = "Floods hit the delta and families were moved to higher ground.";
+
+        var passages = await Grounding(stub).PassagesAsync(new GroundingQuery(7, seed, "en", 3), Caller, CancellationToken.None);
+
+        passages.Single().Title.ShouldBe("Delta floods");
+        passages[0].Text.ShouldBe("Villages flooded in 2019.");
+        passages[0].PostId.ShouldBe(3);
+        stub.Seen.Single().RequestUri!.AbsolutePath.ShouldBe("/api/search/similar-text");
+        using var body = JsonDocument.Parse(stub.Bodies[0]!);
+        body.RootElement.GetProperty("text").GetString().ShouldBe(seed);
+        body.RootElement.GetProperty("culture").GetString().ShouldBe("en");
+        body.RootElement.GetProperty("maxPassages").GetInt32().ShouldBe(4);
+        body.RootElement.GetProperty("maxPassageChars").GetInt32().ShouldBe(400);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.MethodNotAllowed)]
+    public async Task A_search_without_similar_text_is_served_by_the_s1_stand_in(HttpStatusCode missing)
+    {
+        var stub = new Stub(r => r.RequestUri!.AbsolutePath == "/api/search/similar-text" ? (missing, "{}") : (HttpStatusCode.OK, Related));
+
+        var passages = await Grounding(stub).PassagesAsync(new GroundingQuery(7, "Floods hit the delta and families were moved.", "en", 3), Caller, CancellationToken.None);
+
+        passages.Single().Title.ShouldBe("Delta floods");
+        stub.Seen.Select(r => r.RequestUri!.AbsolutePath).ShouldBe(["/api/search/similar-text", "/api/search/related"]);
+    }
+
+    [Fact]
+    public async Task A_refused_similar_text_is_no_grounding_and_no_second_call()
+    {
+        var stub = new Stub(_ => (HttpStatusCode.Forbidden, "{}"));
+
+        var passages = await Grounding(stub).PassagesAsync(new GroundingQuery(7, "Floods hit the delta and families were moved.", "en", 3), Caller, CancellationToken.None);
+
+        passages.ShouldBeEmpty();
+        stub.Seen.Count.ShouldBe(1);
     }
 
     [Theory]

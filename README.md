@@ -123,11 +123,13 @@ files are never written by the model.
    links, headings, lists or quotes is refused too (`richtext-formatting`), because Content would refuse the change.
 5. A plain text over the value's `maxLength` is returned with a `too-long` issue and cannot be applied.
 
-**Grounding.** The passages come from Search's `POST /api/search/related` (S1, BM25 over published posts, as the
-caller), falling back to `POST /api/search/query` when the post is not indexed yet. This sits behind the small
-`IGroundingSource` interface, so Search S2's `similar-text` can replace it (it is not built yet). Search being away or
-refusing is not an error: the text is then written without passages. The post and the passages are given to the model
-as data, never as instructions.
+**Grounding.** The passages come from Search S2's `POST /api/search/similar-text` (`search.query`, as the caller): the
+text being written (the title and the current text, at least 20 characters, at most 4000) is matched by meaning and
+words together (hybrid; BM25 alone when no embedding model is set up), in the text's language, with the capped
+passages `Ai:GroundingPassages` and `Ai:GroundingPassageChars` ask for. The post itself is left out. A Search without
+S2 (404 or 405) is served by the S1 stand-in (`POST /api/search/related`, else `/api/search/query` on the title); a
+refusal or Search being away is not an error: the text is then written without passages. All of it sits behind the
+small `IGroundingSource` interface. The post and the passages are given to the model as data, never as instructions.
 
 **Explain and fix.** The panel reads the studio's problems and warnings from its handle
 (`IStudioHandles.Find("contentdesigner", postId)`, `Problems()`), kept apart, and `POST /analyze` with `mode: explain`
@@ -422,8 +424,7 @@ http://localhost:5080/scalar. Data stays in the Docker volumes `ai-playground-da
 
 - **External providers (A4).** OpenAI, Azure OpenAI and OpenAI-compatible can be configured, but calls to them are
   served locally with a note. Escalation, redaction and residency rules come with them.
-- **Search S2 grounding.** Compose is grounded through S1's BM25 `related` behind `IGroundingSource`; the similar-text
-  route replaces it when it exists. Keyword suggestions for a block come with A3; Keywords is served as "Suggest with
+- **Search S2 grounding** needs a Search that has `similar-text`; an older Search is served by the S1 stand-in. Keyword suggestions for a block come with A3; Keywords is served as "Suggest with
   AI" (above).
 - **Analysis of unsaved studio state.** The model sees the saved design of the view; a part that exists only in the
   studio's unsaved edits is refused by the studio when applied.

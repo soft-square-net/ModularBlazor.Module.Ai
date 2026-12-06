@@ -38,7 +38,7 @@ internal static class ComposeEval
             .SelectMany(g => args.Limit is { } limit ? g.Take(limit) : g)
             .ToList();
 
-        Console.WriteLine($"Compose eval: {posts.Count} posts x 2 modes, model {args.Model} at {args.Endpoint}");
+        Console.WriteLine($"Compose eval: {posts.Count} posts x 3 modes (compose, rephrase, rich), model {args.Model} at {args.Endpoint}");
         var resultsDir = Directory.CreateDirectory(Path.Combine(root, "eval", "results")).FullName;
         var resultsFile = Path.Combine(resultsDir, $"compose-{Safe(args.Model)}-{DateTime.UtcNow:yyyyMMdd-HHmmss}.jsonl");
         using var http = new HttpClient { BaseAddress = new Uri(args.Endpoint.TrimEnd('/') + "/"), Timeout = TimeSpan.FromMinutes(5) };
@@ -49,15 +49,19 @@ internal static class ComposeEval
         for (var i = 0; i < posts.Count; i++)
         {
             var post = posts[i];
-            foreach (var mode in new[] { TextModes.Compose, TextModes.Rephrase })
+            foreach (var mode in new[] { TextModes.Compose, TextModes.Rephrase, "rich" })
             {
+                // "rich": compose the body as rich text for a caller with content.richtext.basic.
+                var rich = mode == "rich";
                 var current = mode == TextModes.Rephrase ? post.Reference.Description : "";
-                var value = new ComposeValue(i + 1, "prop:description", "description", "Description", false, true, EvalCatalog.MaxDescription,
-                    current, 1, RichLevel.None, post.Title, default, default, 1);
+                var value = rich
+                    ? new ComposeValue(i + 1, "prop:body", "body", "Body", true, true, null, "", 1, RichLevel.Basic, post.Title, default, default, 1)
+                    : new ComposeValue(i + 1, "prop:description", "description", "Description", false, true, EvalCatalog.MaxDescription,
+                        current, 1, RichLevel.None, post.Title, default, default, 1);
                 var capability = new ComposeCapability(new EvalReader(post, i + 1), new OneValue(value), new NoGrounding(), Options.Create(new AiOptions()));
                 var job = new AiJob($"eval-{post.Id}-{mode}", "eval", "eval", "compose",
                     new RouteDecision("ollama", null, args.Endpoint, args.Model, false, null, null), DateTimeOffset.UtcNow);
-                var request = JsonSerializer.SerializeToElement(new ComposeRequest(i + 1, "prop:description", "description", mode, post.Culture,
+                var request = JsonSerializer.SerializeToElement(new ComposeRequest(i + 1, rich ? "prop:body" : "prop:description", rich ? "body" : "description", rich ? TextModes.Compose : mode, post.Culture,
                     mode == TextModes.Rephrase ? "shorter" : null, null), JsonSerializerOptions.Web);
                 var usage = new UsageTally();
                 var stream = new TimedOutput();
@@ -114,15 +118,19 @@ internal sealed record ComposeScore(string Culture, string Mode, bool Ok, bool L
 {
     public static ComposeScore Of(string culture, string mode, string? text, string current, bool ok, double first, double seconds, string? error)
     {
+        var rich = mode == "rich";
         text ??= "";
         var letters = text.Count(char.IsLetter);
         var arabic = text.Count(c => c is >= '؀' and <= 'ۿ');
         var inLanguage = letters > 0 && (culture == "ar" ? arabic / (double)letters >= 0.6 : arabic == 0);
-        var clean = text.Length > 0 && !text.Contains("<think", StringComparison.OrdinalIgnoreCase) && !text.Contains('<') && !text.Contains("```") &&
+        var clean = text.Length > 0 && !text.Contains("<think", StringComparison.OrdinalIgnoreCase) && (rich ? OnlyBasicTags(text) : !text.Contains('<')) && !text.Contains("```") &&
                     !text.Contains("**") && !text.TrimStart().StartsWith('"') && !text.TrimStart().StartsWith('«');
-        return new ComposeScore(culture, mode, ok, inLanguage, clean, text.Length is > 0 and <= EvalCatalog.MaxDescription,
+        return new ComposeScore(culture, mode, ok, inLanguage, clean, text.Length is > 0 && (rich || text.Length <= EvalCatalog.MaxDescription),
             mode != TextModes.Rephrase || !string.Equals(text.Trim(), current.Trim(), StringComparison.Ordinal), first, seconds, error);
     }
+
+    private static bool OnlyBasicTags(string html) =>
+        System.Text.RegularExpressions.Regex.Matches(html, "</?([a-zA-Z0-9]+)").All(m => m.Groups[1].Value.ToLowerInvariant() is "p" or "br" or "strong" or "b" or "em" or "i" or "u");
 }
 
 /// <summary>The job's output, timing the first piece of text.</summary>

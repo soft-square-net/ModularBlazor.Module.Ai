@@ -39,8 +39,8 @@
 أما المراجع والبحث والأرقام والملفات والكلمات المفتاحية والتصنيفات فلا يكتبها النموذج أبداً: يختارها المحرر بمنتقياتها.
 
 - يقرأ `POST /compose` القيمة من Content باسم المستخدم، ثم يضيف مقاطع قليلة محدودة من منشورات ذات صلة سياقاً
-  (`Ai:GroundingPassages`، وتأتي من `POST /api/search/related` في Search (S1، BM25) خلف الواجهة `IGroundingSource`
-  ليحلّ محلها `similar-text` في S2 حين يوجد؛ وغياب Search ليس خطأً).
+  (`Ai:GroundingPassages`، وتأتي من `POST /api/search/similar-text` في Search (S2، بحث هجين بالمعنى والكلمات) خلف
+  الواجهة `IGroundingSource`؛ وإن لم يكن في Search هذا المسار استُعمل `related` من S1، وغياب Search ليس خطأً).
 - يتدفق النص على قناة المستخدم `ai.chunk { jobId, seq, text }` كل نحو 120 مللي ثانية، ورقم `seq` هو رقم القطعة داخل المهمة؛
   ويعوّض المتصفح ما فاته بـ `GET /jobs/{id}?after=`. تُقرأ النتيجة من `/jobs/{id}/result` ولا تُرسل على القناة، والإلغاء يوقف
   النموذج.
