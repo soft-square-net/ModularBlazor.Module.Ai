@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Mvc;
 using soft.square.net.WebApi.Contracts.Tenancy;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Analysis;
+using soft.square.net.WebApi.Modules.Ai.UseCases.Behavior;
+using soft.square.net.WebApi.Modules.Ai.UseCases.Shortcuts;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Feedback;
 using soft.square.net.WebApi.Modules.Ai.Core.SettingsAggregate;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Compose;
@@ -450,7 +452,8 @@ namespace soft.square.net.WebApi.Modules.Ai.Web.Settings
 
     /// <summary>The body of PUT /settings.</summary>
     public sealed record SettingsChange(int Version, bool LocalOnly, long? MonthlyExternalTokenBudget, IReadOnlyList<PolicyDto> Policies,
-        bool LearnFromFeedback = true, TrainingConsent TrainingConsent = TrainingConsent.None, IReadOnlyList<string>? AllowedRegions = null);
+        bool LearnFromFeedback = true, TrainingConsent TrainingConsent = TrainingConsent.None, IReadOnlyList<string>? AllowedRegions = null,
+        bool TrackBehavior = false);
 
     /// <summary>PUT /settings: save the tenant's settings (409 when they changed since the caller read them).</summary>
     public sealed class Update : IEndpoint
@@ -463,7 +466,7 @@ namespace soft.square.net.WebApi.Modules.Ai.Web.Settings
 
         private static async Task<Results<Ok<SettingsDto>, ProblemHttpResult>> HandleAsync(SettingsChange change, ISender sender, CancellationToken ct) =>
             (await sender.Send(new UpdateSettingsCommand(change.Version, change.LocalOnly, change.MonthlyExternalTokenBudget, change.Policies,
-                change.LearnFromFeedback, change.TrainingConsent, change.AllowedRegions), ct)).ToOkResult();
+                change.LearnFromFeedback, change.TrainingConsent, change.AllowedRegions, change.TrackBehavior), ct)).ToOkResult();
     }
 }
 
@@ -551,5 +554,101 @@ namespace soft.square.net.WebApi.Modules.Ai.Web.Feedback
 
         private static async Task<Results<Ok<int>, ProblemHttpResult>> HandleAsync(ISender sender, CancellationToken ct) =>
             (await sender.Send(new DeleteFeedbackCommand(), ct)).ToOkResult();
+    }
+}
+
+namespace soft.square.net.WebApi.Modules.Ai.Web.Behavior
+{
+    /// <summary>
+    /// POST /behavior: the studio events the panel saw (view switched, selection changed, shortcut used). Stored only while the
+    /// tenant has tracking on and the caller has not opted out; otherwise 200 with <c>recorded: 0</c> and the reason. An event is a
+    /// type and at most one token from a closed list, never text.
+    /// </summary>
+    public sealed class Record : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder group) =>
+            group.MapPost("/", HandleAsync)
+                .RequirePermission(AiPermissions.Use)
+                .WithName("Ai_RecordBehavior")
+                .WithSummary("Record the studio's behavior events of the caller (only while tracking is on for them).");
+
+        private static async Task<Results<Ok<BehaviorRecorded>, ProblemHttpResult>> HandleAsync(RecordBehaviorRequest request, ISender sender, CancellationToken ct) =>
+            (await sender.Send(new RecordBehaviorCommand(request), ct)).ToOkResult();
+    }
+
+    /// <summary>GET /behavior/privacy: whether the caller's behavior is recorded, who decided, how long it is kept and how much is stored.</summary>
+    public sealed class GetPrivacy : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder group) =>
+            group.MapGet("/privacy", HandleAsync)
+                .RequireAuthorization()
+                .WithName("Ai_GetBehaviorPrivacy")
+                .WithSummary("The caller's behavior tracking state.");
+
+        private static async Task<Results<Ok<BehaviorPrivacy>, ProblemHttpResult>> HandleAsync(ISender sender, CancellationToken ct) =>
+            (await sender.Send(new GetBehaviorPrivacyQuery(), ct)).ToOkResult();
+    }
+
+    /// <summary>The body of PUT /behavior/privacy.</summary>
+    public sealed record OptOutBody(bool OptedOut);
+
+    /// <summary>PUT /behavior/privacy: the caller opts out or back in (opting out deletes their stored events).</summary>
+    public sealed class SetPrivacy : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder group) =>
+            group.MapPut("/privacy", HandleAsync)
+                .RequireAuthorization()
+                .WithName("Ai_SetBehaviorOptOut")
+                .WithSummary("Opt out of (or back into) behavior tracking.");
+
+        private static async Task<Results<Ok<BehaviorPrivacy>, ProblemHttpResult>> HandleAsync(OptOutBody body, ISender sender, CancellationToken ct) =>
+            (await sender.Send(new SetBehaviorOptOutCommand(body.OptedOut), ct)).ToOkResult();
+    }
+
+    /// <summary>GET /behavior/mine?take=: the caller's own newest events, and nobody else's.</summary>
+    public sealed class ListMine : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder group) =>
+            group.MapGet("/mine", HandleAsync)
+                .RequireAuthorization()
+                .WithName("Ai_ListMyBehavior")
+                .WithSummary("The caller's own stored behavior events.");
+
+        private static async Task<Results<Ok<IReadOnlyList<BehaviorEventView>>, ProblemHttpResult>> HandleAsync(ISender sender, CancellationToken ct,
+            [FromQuery] int take = 100) =>
+            (await sender.Send(new ListMyBehaviorQuery(take), ct)).ToOkResult();
+    }
+
+    /// <summary>DELETE /behavior/mine: the caller deletes all their stored events; returns how many.</summary>
+    public sealed class DeleteMine : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder group) =>
+            group.MapDelete("/mine", HandleAsync)
+                .RequireAuthorization()
+                .WithName("Ai_DeleteMyBehavior")
+                .WithSummary("Delete the caller's stored behavior events.");
+
+        private static async Task<Results<Ok<int>, ProblemHttpResult>> HandleAsync(ISender sender, CancellationToken ct) =>
+            (await sender.Send(new DeleteMyBehaviorCommand(), ct)).ToOkResult();
+    }
+}
+
+namespace soft.square.net.WebApi.Modules.Ai.Web.Shortcuts
+{
+    /// <summary>
+    /// GET /shortcuts/next?postKind=&amp;view=: the assistant actions to offer next as chips, adapted to the caller's desk (the role and
+    /// unit of their running shift in Shifts), the view, and their own recent use while tracking is on for them.
+    /// </summary>
+    public sealed class Next : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder group) =>
+            group.MapGet("/next", HandleAsync)
+                .RequirePermission(AiPermissions.Use)
+                .WithName("Ai_NextShortcuts")
+                .WithSummary("The next assistant actions to offer, for the caller's desk.");
+
+        private static async Task<Results<Ok<NextShortcuts>, ProblemHttpResult>> HandleAsync(HttpContext context, ITenantContext tenant, ISender sender,
+            CancellationToken ct, [FromQuery] string? postKind = null, [FromQuery] string? view = null) =>
+            (await sender.Send(new GetNextShortcutsQuery(postKind, view, Caller.From(context, tenant)), ct)).ToOkResult();
     }
 }

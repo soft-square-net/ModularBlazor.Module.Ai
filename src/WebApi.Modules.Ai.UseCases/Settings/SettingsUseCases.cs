@@ -1,4 +1,5 @@
 using soft.square.net.WebApi.Modules.Ai.Core;
+using soft.square.net.WebApi.Modules.Ai.Core.BehaviorAggregate;
 using soft.square.net.WebApi.Modules.Ai.Core.ProviderAggregate;
 using soft.square.net.WebApi.Modules.Ai.Core.ProviderAggregate.Specifications;
 using soft.square.net.WebApi.Modules.Ai.Core.SettingsAggregate;
@@ -18,9 +19,10 @@ public sealed record PolicyDto(string Capability, RoutingMode Mode, int? LocalPr
 /// <param name="LearnFromFeedback">Editors' decisions are recorded and a tenant's accepted pairs become few-shot examples.</param>
 /// <param name="TrainingConsent">What recorded feedback may be used for beyond few-shot examples (none, own adapter, contribute).</param>
 /// <param name="AllowedRegions">Regions external providers may process the tenant's data in; empty: no rule.</param>
+/// <param name="TrackBehavior">The studio's behavior events are recorded for users who have not opted out (A5; off by default).</param>
 public sealed record SettingsDto(bool LocalOnly, long? MonthlyExternalTokenBudget, long ExternalTokensThisMonth, IReadOnlyList<PolicyDto> Policies,
     string? DefaultLocalModel, int Version, bool LearnFromFeedback = true, TrainingConsent TrainingConsent = TrainingConsent.None,
-    IReadOnlyList<string>? AllowedRegions = null);
+    IReadOnlyList<string>? AllowedRegions = null, bool TrackBehavior = false);
 
 public sealed record GetSettingsQuery : IQuery<Result<SettingsDto>>;
 
@@ -36,11 +38,11 @@ public sealed class GetSettingsHandler(IReadRepository<AiSettings> settings, IRe
 
 /// <summary>Save the tenant's settings. <paramref name="Version"/> is the version the caller read (0 for the first save).</summary>
 public sealed record UpdateSettingsCommand(int Version, bool LocalOnly, long? MonthlyExternalTokenBudget, IReadOnlyList<PolicyDto> Policies,
-    bool LearnFromFeedback = true, TrainingConsent TrainingConsent = TrainingConsent.None, IReadOnlyList<string>? AllowedRegions = null)
-    : ICommand<Result<SettingsDto>>;
+    bool LearnFromFeedback = true, TrainingConsent TrainingConsent = TrainingConsent.None, IReadOnlyList<string>? AllowedRegions = null,
+    bool TrackBehavior = false) : ICommand<Result<SettingsDto>>;
 
 public sealed class UpdateSettingsHandler(IRepository<AiSettings> settings, IReadRepository<AiProvider> providers, IReadRepository<AiUsageRecord> usage,
-    IAccessScopes access, Microsoft.Extensions.Options.IOptions<AiOptions> options, TimeProvider clock)
+    IAccessScopes access, Microsoft.Extensions.Options.IOptions<AiOptions> options, TimeProvider clock, IRepository<AiBehaviorEvent> behavior)
     : ICommandHandler<UpdateSettingsCommand, Result<SettingsDto>>
 {
     public async ValueTask<Result<SettingsDto>> Handle(UpdateSettingsCommand command, CancellationToken ct)
@@ -72,12 +74,15 @@ public sealed class UpdateSettingsHandler(IRepository<AiSettings> settings, IRea
         try
         {
             tenant.Update(access.UserId ?? "", command.LocalOnly, command.MonthlyExternalTokenBudget, changes, clock.GetUtcNow(),
-                command.LearnFromFeedback, command.TrainingConsent, command.AllowedRegions);
+                command.LearnFromFeedback, command.TrainingConsent, command.AllowedRegions, command.TrackBehavior);
         }
         catch (DomainException e)
         {
             return Result<SettingsDto>.Invalid(new ValidationError("settings", e.Message));
         }
+
+        // Turning tracking off removes what it recorded: nothing is kept for a tenant that does not track.
+        if (!command.TrackBehavior) await behavior.DeleteRangeAsync(new ExpiredBehaviorSpec(null), ct);
 
         if (isNew) await settings.AddAsync(tenant, ct);
         else await settings.UpdateAsync(tenant, ct);
@@ -99,6 +104,6 @@ internal static class SettingsView
             .ToList();
         var model = string.IsNullOrWhiteSpace(options.Ollama.Endpoint) ? null : options.Ollama.ChatModel;
         return new SettingsDto(tenant.LocalOnly, tenant.MonthlyExternalTokenBudget, external, policies, model, tenant.Version,
-            tenant.LearnFromFeedback, tenant.TrainingConsent, tenant.RegionList);
+            tenant.LearnFromFeedback, tenant.TrainingConsent, tenant.RegionList, tenant.TrackBehavior);
     }
 }

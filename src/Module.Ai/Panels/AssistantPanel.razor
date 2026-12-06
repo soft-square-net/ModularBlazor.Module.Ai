@@ -58,6 +58,18 @@
       }
     </div>
 
+    @if (_chips is { Count: > 0 })
+    {
+      <div class="ai-chips ai-shortcuts" role="group" aria-label="@L["Suggested actions"]">
+        @foreach (var chip in _chips)
+        {
+          <button type="button" class="mn-chip ai-shortcut" disabled="@(Busy || Running)" title="@ChipHint(chip)" @onclick="() => RunShortcutAsync(chip.Id)">
+            @L[ChipLabel(chip.Id)]
+          </button>
+        }
+      </div>
+    }
+
     @if (Error is not null)
     {
       <p class="ai-error ai-small" role="alert">@Error</p>
@@ -199,7 +211,7 @@
       }
     }
 
-    <AssistantStudio PostId="PostId" Culture="@_culture" />
+    <AssistantStudio @ref="_studio" PostId="PostId" Culture="@_culture" />
   }
 </div>
 
@@ -219,6 +231,9 @@
   private bool _applied;
   private bool _dismissed;
   private DeepReviewAvailability? _deep;
+  private AssistantStudio? _studio;
+  private IReadOnlyList<ShortcutChip>? _chips;
+  private string? _chipsView;
   private IAsyncDisposable? _subscription;
   private JobState? _job;
   private System.Text.StringBuilder _text = new();
@@ -261,6 +276,7 @@
 
   protected override async Task OnInitializedAsync()
   {
+    await LoadChipsAsync();
     try
     {
       _deep = (await Api.DeepReviewAvailabilityAsync()).FirstOrDefault(a => a.Capability == "seo");
@@ -283,6 +299,62 @@
   }
 
   private Task OptimizeAsync() => StartAsync(deepReview: false);
+
+  /// <summary>The chips for this user's desk (GET /shortcuts/next); none when the call fails: the panel's own buttons remain.</summary>
+  private async Task LoadChipsAsync()
+  {
+    try
+    {
+      _chips = (await Api.NextShortcutsAsync(view: _studio?.View)).Chips?.ToList();
+      _chipsView = _studio?.View;
+    }
+    catch (Exception) when (!_disposed)
+    {
+      _chips = null;
+    }
+  }
+
+  protected override async Task OnAfterRenderAsync(bool firstRender)
+  {
+    // The studio's view is known only after it rendered: ask again once, so a mobile or AMP view gets its chips.
+    if (_studio?.View is { } view && view != _chipsView && !_disposed)
+    {
+      _chipsView = view;
+      await LoadChipsAsync();
+      StateHasChanged();
+    }
+  }
+
+  private async Task RunShortcutAsync(string id)
+  {
+    if (_studio is not null) await _studio.TrackAsync("shortcut-used", id);
+    switch (id)
+    {
+      case "seo": await OptimizeAsync(); break;
+      case "deep-review": await DeepReviewAsync(); break;
+      default:
+        if (_studio is not null) await _studio.RunShortcutAsync(id);
+        break;
+    }
+  }
+
+  private static string ChipLabel(string id) => id switch
+  {
+    "seo" => "Optimize SEO",
+    "deep-review" => "Deep review",
+    "compose" => "Write",
+    "rephrase" => "Rephrase",
+    "explain" => "Explain / fix",
+    "style" => "Suggest styling",
+    _ => id
+  };
+
+  private string? ChipHint(ShortcutChip chip) => chip.Reason switch
+  {
+    "role" => L["Suggested for your role on this shift"].Value,
+    "recent" => L["Suggested because you used it recently"].Value,
+    _ => null
+  };
 
   /// <summary>The same job, answered by the external provider. Asks first: the post's text leaves the organization.</summary>
   private async Task DeepReviewAsync()

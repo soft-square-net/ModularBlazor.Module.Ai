@@ -1,0 +1,104 @@
+@page "/ai/privacy"
+@inherits AiPageBase
+@inject Microsoft.JSInterop.IJSRuntime JS
+
+@*
+  The caller's own privacy page for the assistant (any signed-in user):
+  - whether the studio's behavior (a view switched, a part selected, a shortcut used) is recorded for them: the organization's
+    switch (off by default) and their own opt-out;
+  - exactly what is stored: the kind of action, never text or content, kept for a set number of days, readable only by them;
+  - the list of their own stored events, and a button that deletes them.
+  Opting out deletes what was recorded at once.
+*@
+
+<PageHeader Title="@L["Assistant privacy"]" />
+
+<div class="mud-container ai-page">
+  @if (Error is not null)
+  {
+    <p class="mud-typography mud-typography-body2 ai-error" role="alert">@Error</p>
+  }
+
+  @if (_privacy is not null)
+  {
+    <section class="mud-paper mud-elevation-1 ai-card" aria-labelledby="ai-privacy-state">
+      <h2 id="ai-privacy-state" class="mud-typography mud-typography-h6">@L["Behavior tracking"]</h2>
+      <p class="mud-typography mud-typography-body1" role="status">
+        @(_privacy.Active == true ? L["Your studio actions are being recorded."] : _privacy.TenantTracking != true ? L["Your organization has behavior tracking off. Nothing is recorded."] : L["You opted out. Nothing is recorded."])
+      </p>
+      <p class="ai-small ai-muted">
+        @L["Only the kind of action is kept (these kinds: {0}), never text, titles or content. Only you can see it, and it is used only to order your shortcut chips. It is deleted after {1} days.", string.Join(", ", _privacy.EventTypes ?? []), _privacy.RetentionDays]
+      </p>
+      <label class="ai-check">
+        <input type="checkbox" checked="@(_privacy.OptedOut == true)" disabled="@Busy" @onchange="OnOptOutChanged" />
+        <span>@L["Do not record my studio actions"]</span>
+      </label>
+    </section>
+
+    <section class="mud-paper mud-elevation-1 ai-card" aria-labelledby="ai-privacy-mine">
+      <h2 id="ai-privacy-mine" class="mud-typography mud-typography-h6">@L["What is stored about you ({0})", _privacy.StoredEvents]</h2>
+      @if (_events.Count == 0)
+      {
+        <p class="ai-small ai-muted">@L["Nothing is stored."]</p>
+      }
+      else
+      {
+        <div class="ai-table-wrap">
+          <table class="ai-table">
+            <thead><tr><th>@L["When"]</th><th>@L["Action"]</th><th>@L["Detail"]</th></tr></thead>
+            <tbody>
+              @foreach (var e in _events)
+              {
+                <tr><td>@e.OccurredAt.LocalDateTime.ToString("g")</td><td>@e.Type</td><td>@e.Subject</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <div class="ai-row-actions">
+          <button type="button" class="mud-button-root mud-button-outlined mud-button-error mud-button-small" disabled="@Busy" @onclick="DeleteAsync">
+            @L["Delete everything stored about me"]
+          </button>
+        </div>
+      }
+    </section>
+  }
+</div>
+
+@code {
+  private BehaviorPrivacy? _privacy;
+  private List<BehaviorEventView> _events = [];
+
+  protected override async Task OnAfterRenderAsync(bool firstRender)
+  {
+    if (firstRender) await LoadAsync();
+  }
+
+  private Task<bool> LoadAsync() => RunAsync(async () =>
+  {
+    _privacy = await Api.GetBehaviorPrivacyAsync();
+    _events = [.. await Api.ListMyBehaviorAsync(100)];
+  });
+
+  private async Task OnOptOutChanged(ChangeEventArgs args)
+  {
+    var optedOut = args.Value is true;
+    await RunAsync(async () =>
+    {
+      _privacy = await Api.SetBehaviorOptOutAsync(new OptOutBody { OptedOut = optedOut });
+      _events = [.. await Api.ListMyBehaviorAsync(100)];
+      await MudTail.ToastAsync(L["Saved."], "success");
+    });
+  }
+
+  private async Task DeleteAsync()
+  {
+    if (!await JS.InvokeAsync<bool>("confirm", L["Delete everything stored about your studio actions? This cannot be undone."].Value)) return;
+    await RunAsync(async () =>
+    {
+      await Api.DeleteMyBehaviorAsync();
+      _privacy = await Api.GetBehaviorPrivacyAsync();
+      _events = [];
+      await MudTail.ToastAsync(L["Deleted."], "success");
+    });
+  }
+}

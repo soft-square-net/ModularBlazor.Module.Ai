@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using soft.square.net.WebApi.Modules.Ai.Core.BehaviorAggregate;
 using soft.square.net.WebApi.Modules.Ai.Core.FeedbackAggregate;
 using soft.square.net.WebApi.Modules.Ai.Core.FormatAggregate;
 using soft.square.net.WebApi.Modules.Ai.Core.ProviderAggregate;
@@ -126,5 +127,29 @@ public sealed class AiFeedbackConfiguration : IEntityTypeConfiguration<AiFeedbac
         f.HasIndex(x => new { x.TenantId, x.JobId, x.PatchId }).IsUnique();
         f.HasIndex(x => new { x.TenantId, x.Capability, x.Target, x.Culture, x.CapturedAt });
         f.HasIndex(x => x.ExpiresAt);
+    }
+}
+
+public sealed class AiBehaviorEventConfiguration : IEntityTypeConfiguration<AiBehaviorEvent>
+{
+    public void Configure(EntityTypeBuilder<AiBehaviorEvent> e)
+    {
+        e.ToTable("behavior_events");
+        e.Property(x => x.UserId).HasMaxLength(AiBehaviorEvent.UserIdLength);
+        e.Property(x => x.Type).HasMaxLength(24);
+        e.Property(x => x.Subject).HasMaxLength(BehaviorEvents.SubjectLength);
+        e.Property(x => x.PostKind).HasMaxLength(AiBehaviorEvent.KindLength);
+        e.HasIndex(x => new { x.TenantId, x.UserId, x.OccurredAt });
+        e.HasIndex(x => x.ExpiresAt);
+    }
+}
+
+public sealed class AiBehaviorPreferenceConfiguration : IEntityTypeConfiguration<AiBehaviorPreference>
+{
+    public void Configure(EntityTypeBuilder<AiBehaviorPreference> p)
+    {
+        p.ToTable("behavior_preferences");
+        p.Property(x => x.UserId).HasMaxLength(AiBehaviorEvent.UserIdLength);
+        p.HasIndex(x => new { x.TenantId, x.UserId }).IsUnique();
     }
 }

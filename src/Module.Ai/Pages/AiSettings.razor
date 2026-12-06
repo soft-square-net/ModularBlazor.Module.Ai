@@ -74,6 +74,15 @@
           </button>
         </div>
 
+        <label class="ai-check">
+          <input type="checkbox" @bind="_track" />
+          <span>@L["Track studio behavior to adapt each person's shortcut chips (off by default)"]</span>
+        </label>
+        <div class="mud-input-helper-text">
+          @L["Records only the kind of action (a view switched, a part selected, a chip used), never text or content, for each person who has not opted out. Only that person can see it; it is kept for {0} days. Turning this off deletes what was recorded.", 365]
+          <a href="ai/privacy">@L["Privacy"]</a>
+        </div>
+
         <div class="ai-table-wrap">
           <table class="ai-table">
             <thead>
@@ -347,6 +356,7 @@
   private bool _localOnly = true;
   private long? _budget;
   private bool _learn = true;
+  private bool _track;
   private int _consent;
   private string? _regions;
   private List<PolicyRow> _policies = [];
@@ -379,6 +389,7 @@
     _localOnly = settings.LocalOnly;
     _budget = settings.MonthlyExternalTokenBudget;
     _learn = settings.LearnFromFeedback ?? true;
+    _track = settings.TrackBehavior ?? false;
     _consent = settings.TrainingConsent ?? 0;
     _regions = settings.AllowedRegions is { Count: > 0 } regions ? string.Join(", ", regions) : null;
     _policies = [.. CapabilityKeys.Select(key => settings.Policies.FirstOrDefault(p => p.Capability == key) is { } p
@@ -394,6 +405,7 @@
       LocalOnly = _localOnly,
       MonthlyExternalTokenBudget = _budget,
       LearnFromFeedback = _learn,
+      TrackBehavior = _track,
       TrainingConsent = _learn ? _consent : 0,
       AllowedRegions = [.. (_regions ?? "").Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)],
       Policies = [.. _policies.Select(p => new PolicyDto

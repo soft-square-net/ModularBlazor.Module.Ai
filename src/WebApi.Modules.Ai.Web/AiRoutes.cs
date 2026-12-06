@@ -53,6 +53,16 @@ public sealed class AiRoutes : ICarterModule
         Feedback.Record.Map(feedback);
         Feedback.Delete.Map(feedback);
 
+        var behavior = app.MapGroup("/behavior").WithTags("Behavior").AddEndpointFilter<AiProblemsFilter>();
+        Behavior.Record.Map(behavior);
+        Behavior.GetPrivacy.Map(behavior);
+        Behavior.SetPrivacy.Map(behavior);
+        Behavior.ListMine.Map(behavior);
+        Behavior.DeleteMine.Map(behavior);
+
+        var shortcuts = app.MapGroup("/shortcuts").WithTags("Shortcuts").AddEndpointFilter<AiProblemsFilter>();
+        Shortcuts.Next.Map(shortcuts);
+
         var providers = app.MapGroup("/providers").WithTags("Providers").AddEndpointFilter<AiProblemsFilter>();
         Providers.List.Map(providers);
         Providers.Create.Map(providers);

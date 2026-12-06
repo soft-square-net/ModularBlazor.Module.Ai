@@ -298,6 +298,62 @@
 
   protected override void OnInitialized() => Studios.Changed += OnStudiosChanged;
 
+  // Behavior (A5): the studio's view switches and selections, reported as bare events (a type and a view name, never text or ids)
+  // only while the privacy state says they are recorded for this user. Nothing is sent otherwise; the server checks again.
+  private static readonly string[] TrackedViews = ["desktop", "tablet", "mobile", "amp"];
+  private bool _tracking;
+  private string? _lastView;
+  private string? _lastSelection;
+
+  protected override async Task OnInitializedAsync()
+  {
+    try
+    {
+      _tracking = (await Api.GetBehaviorPrivacyAsync()).Active == true;
+    }
+    catch (Exception) when (!_disposed)
+    {
+      _tracking = false; // not tracked when in doubt
+    }
+  }
+
+  /// <summary>The studio view being designed (for the shortcut chips), or null without a studio.</summary>
+  public string? View => _handle?.View;
+
+  /// <summary>Reports one event, when this user's behavior is recorded. Never disturbs the editor: a failure is dropped.</summary>
+  public async Task TrackAsync(string type, string? subject = null)
+  {
+    if (!_tracking || _disposed) return;
+    try
+    {
+      var recorded = await Api.RecordBehaviorAsync(new RecordBehaviorRequest { Events = [new BehaviorEventInput { Type = type, Subject = subject }] });
+      if (recorded.Reason is not null) _tracking = false; // the tenant turned it off, or the user opted out: stop sending
+    }
+    catch (Exception)
+    {
+      // behavior is a convenience, never an error for the editor
+    }
+  }
+
+  /// <summary>Runs a chip's action that belongs to this half of the panel: write, rephrase, explain or style.</summary>
+  public async Task RunShortcutAsync(string id)
+  {
+    Error = null;
+    switch (id)
+    {
+      case "compose" or "rephrase":
+        if (Value is null || (id == "rephrase" && Value.Empty)) { Error = L["Select a text block or a property with text in the studio first."]; break; }
+        await StartComposeAsync(id);
+        break;
+      case "explain" or "style":
+        if (_handle is null) { Error = L["Open the post in the Content Designer first."]; break; }
+        await StartAnalyzeAsync(id);
+        break;
+    }
+
+    StateHasChanged();
+  }
+
   protected override async Task OnParametersSetAsync()
   {
     if (_boundPost != PostId)
@@ -327,6 +383,8 @@
   private void Bind(IStudioHandle handle)
   {
     _handle = handle;
+    _lastView = handle.View;
+    _lastSelection = handle.Selection;
     handle.Changed += OnHandleChanged;
   }
 
@@ -338,6 +396,21 @@
 
   private void OnHandleChanged() => _ = InvokeAsync(async () =>
   {
+    if (_handle is { } h)
+    {
+      if (h.View != _lastView)
+      {
+        _lastView = h.View;
+        if (TrackedViews.Contains(h.View)) _ = TrackAsync("view-switched", h.View);
+      }
+
+      if (h.Selection != _lastSelection)
+      {
+        _lastSelection = h.Selection;
+        if (h.Selection is not null) _ = TrackAsync("selection-changed");
+      }
+    }
+
     await LoadValuesAsync();
     StateHasChanged();
   });

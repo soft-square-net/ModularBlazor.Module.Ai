@@ -34,7 +34,7 @@ The module's id, route prefix and database schema are `ai`.
 | `ai.use` | asking the assistant (start, follow, read and cancel your own jobs); shows the studio's Assistant panel |
 | `ai.configure` | the tenant's providers, keys, policies, budget and usage |
 | `ai.escalate` | the **Deep review** action, and the automatic retry on an external provider when the local answer fails validation (A4); without it nothing is ever sent outside |
-| `ai.behavior.read` | reserved for the behavior analytics (A5) |
+| `ai.behavior.read` | reserved, unused: behavior data is never readable by anyone but the person it is about (decided for A5), so no route needs it |
 
 ## API (under `/api/ai`)
 
@@ -66,6 +66,10 @@ The module's id, route prefix and database schema are `ai`.
 | `GET /deep-review/availability` | `ai.use` | `[ { capability, allowed, reason } ]` for the panel's button |
 | `POST /feedback` `{ jobId, patchId, decision, final? }` | `ai.use` | `{ recorded, disposition, reason }`: the editor `applied` (final values sent) or `rejected` a suggestion of a finished job of their own; the draft comes from the job, not the client |
 | `DELETE /feedback` | `ai.configure` | removes every record the tenant's feedback has kept; returns the count |
+| `POST /behavior` `{ events: [{ type, subject? }] }` | `ai.use` | `{ recorded, reason }`: stores studio events of the caller only while the tenant has tracking on and the caller has not opted out (`reason`: `tenant-off`, `opted-out`); 400 for a type or token outside the closed lists |
+| `GET /behavior/privacy`, `PUT /behavior/privacy` `{ optedOut }` | signed in | the caller's tracking state (tenant switch, own opt-out, retention, how many events are stored); opting out deletes the caller's events at once |
+| `GET /behavior/mine?take=`, `DELETE /behavior/mine` | signed in | the caller's own stored events, and deleting them; nobody else's, whatever the caller's rights |
+| `GET /shortcuts/next?postKind=&view=` | `ai.use` | `{ chips: [{ id, capability, reason }], roleKey, personalized }`: the actions to offer next (below) |
 
 A job belongs to the user who started it: anyone else (another user, another tenant) gets 404.
 
@@ -357,6 +361,44 @@ cost, currency and trigger, and the three settings columns.
 foreign region and over budget; no feedback is recorded when learning is off; the OpenAI adapter and the redaction
 run against a local fake server with test keys only (no real provider is ever called); the module still unloads.
 
+## Behavior and shortcuts (phase A5)
+
+The Assistant panel shows a row of **shortcut chips** (Optimize SEO, Write, Rephrase, Explain / fix, Suggest styling, Deep review)
+ordered for the person's desk. Choosing a chip runs the same action as its button.
+
+**What orders the chips** (`GET /shortcuts/next`), all of it the caller's own:
+- **The desk.** From Shifts, as the caller: the role in the running shift they are on (`GET /api/shifts/mine`), whether it leads the
+  shift, the shift's Organization unit, and the role's name as that unit defines it (`GET /api/shifts/roles/effective?unitId=`,
+  best effort: the key alone is enough). The library matches words of the role's key and name (`sub-editor`, `reporter`,
+  `layout-designer`, `desk-chief`, Arabic names too), so a tenant's own role keys work with no configuration. Off shift, or without
+  Shifts, the chips are the library's defaults.
+- **The view.** The mobile and AMP views favor "Suggest styling".
+- **Their own recent use**, only while tracking is active for them: chips they used in the last `Ai:ShortcutRecentDays` days,
+  and the views they work in. Never another person's behavior.
+- **What is allowed.** A capability whose policy is `Off` hides its chips; Deep review needs `ai.escalate` and an allowed external
+  route.
+
+**Behavior events** are opt-in and as small as they can be:
+- Types are a closed list: `view-switched` (with the view), `selection-changed` (no detail: which part is never recorded),
+  `shortcut-used` (with the chip's id), and the reserved `saved` and `published`. No text, title, id or content is stored: the
+  row holds the type, one token from a closed list, the post kind, the user and the time. Anything else is refused (400).
+- **Off by default.** The tenant switches tracking on (*Settings*, `trackBehavior`); each person can then opt out on
+  `/ai/privacy`, which also lists exactly what is stored about them and deletes it. Opting out, or the tenant turning tracking
+  off, deletes the stored events at once. With tracking off for a user the panel sends nothing, and the server stores nothing.
+- **Kept `Ai:BehaviorRetentionDays` (365)**, then purged on the way. Read back only for the user who made them; there is no
+  manager view, report or export.
+- **Where events come from.** The studio's handle (`IStudioHandle`) raises one `Changed` event; the panel compares the view and
+  the selection to the last ones and reports a change. The studio has no saved or published event yet, so those two types exist
+  but nothing sends them (see below), and events are seen only while the Assistant panel is open.
+
+**Migration.** `BehaviorEvents` (all four engines): `behavior_events`, `behavior_preferences` and the `TrackBehavior` setting.
+
+**Tests.** No event is stored while the tenant has tracking off (the default) or the user opted out; opting out and turning
+tracking off delete what was stored; events expire and are purged; an event that could carry text is refused and the stored shape
+has no free-text field; a user reads and deletes only their own events; the chips differ for a sub-editor, a layout designer and a
+reporter, and without a desk they are the defaults; recent use counts only for the person themself and only while tracking is
+active; the module still unloads.
+
 ## Settings (Host Modules page)
 
 | Key | Default | |
@@ -374,6 +416,9 @@ run against a local fake server with test keys only (no real provider is ever ca
 | `Ai:GroundingPassageChars` | `400` | characters of each passage |
 | `Ai:KeywordVotePosts` | `5` | similar published posts that vote on keyword suggestions (0 to 10; 0: no votes) |
 | `Ai:FeedbackRetentionDays` | `365` | how long a feedback record is kept (purged on the way); the tenant can also delete them all |
+| `Ai:BehaviorRetentionDays` | `365` | how long a behavior event is kept (purged on the way; 0: until deleted) |
+| `Ai:BehaviorBatchSize` | `20` | the most events one `POST /behavior` carries |
+| `Ai:ShortcutCount` / `ShortcutRecentDays` | `4` / `30` | chips shown, and how far back a person's own use counts |
 | `Ai:FewShotExamples` / `FewShotChars` / `FewShotCandidates` | `2` / `600` / `40` | accepted pairs put in a prompt, characters of each, newest kept pairs the best matches are picked from (0 examples: off) |
 
 ## Client
@@ -507,7 +552,10 @@ http://localhost:5080/scalar. Data stays in the Docker volumes `ai-playground-da
 ## Not in this version
 
 - **Azure OpenAI.** `openai` and `openai-compatible` are served (below); Azure's own URL and key scheme is not.
-- **Dataset export, fine-tuning and behavior events** (A6, A5). The feedback is kept in a training-ready shape with the
+- **Saved and published events.** `IStudioHandle` has no event for them (only `Changed`), so nothing sends those two behavior
+  types yet. They need a studio event contract in the platform, proposed separately.
+- **Manager or aggregate views of behavior**, and any use of behavior outside a person's own chips. Not built, by decision.
+- **Dataset export and fine-tuning** (A6). The feedback is kept in a training-ready shape with the
   consent it was captured under, but nothing reads it for training yet.
 - **Search S2 grounding** needs a Search that has `similar-text`; an older Search is served by the S1 stand-in.
 - **Votes need tagged posts.** A tenant with few published posts that carry Keyword values gets few or no votes (the
