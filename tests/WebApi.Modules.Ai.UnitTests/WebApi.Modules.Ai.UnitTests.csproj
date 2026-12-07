@@ -8,6 +8,11 @@
     <ProjectReference Include="..\..\src\WebApi.Modules.Ai.UseCases\WebApi.Modules.Ai.UseCases.csproj" />
     <!-- The API client, for the Assistant panel's helpers that are plain code (KeywordChoices). -->
     <ProjectReference Include="..\..\src\WebApi.Modules.Ai.Client\WebApi.Modules.Ai.Client.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The studio contract and its test double (StudioHandleDouble), for the panel's link to the studio's commits. -->
+    <PackageReference Include="soft.square.net.ModularBlazor.Abstractions" Version="$(ModularBlazorPlatformVersion)" />
     <!-- The training tool (an Exe), for its pure steps: the hash check, the chat examples, the run guard, the Modelfile. -->
     <ProjectReference Include="..\..\training\Ai.Training\Ai.Training.csproj" />
   </ItemGroup>

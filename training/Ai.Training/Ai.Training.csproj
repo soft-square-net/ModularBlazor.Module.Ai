@@ -12,7 +12,7 @@
     <IsPackable>false</IsPackable>
     <AssemblyName>ModularBlazor.Ai.Training</AssemblyName>
     <RootNamespace>ModularBlazor.Ai.Training</RootNamespace>
-    <ModularBlazorPlatformVersion Condition="'$(ModularBlazorPlatformVersion)' == ''">1.0.0-preview.21</ModularBlazorPlatformVersion>
+    <ModularBlazorPlatformVersion Condition="'$(ModularBlazorPlatformVersion)' == ''">1.0.0-preview.22</ModularBlazorPlatformVersion>
   </PropertyGroup>
 
   <ItemGroup>
