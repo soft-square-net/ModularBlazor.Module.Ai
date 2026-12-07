@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using soft.square.net.WebApi.Modules.Ai.Core.BehaviorAggregate;
 using soft.square.net.WebApi.Modules.Ai.Core.FeedbackAggregate;
+using soft.square.net.WebApi.Modules.Ai.Core.TrainingAggregate;
 using soft.square.net.WebApi.Modules.Ai.Core.FormatAggregate;
 using soft.square.net.WebApi.Modules.Ai.Core.ProviderAggregate;
 using soft.square.net.WebApi.Modules.Ai.Core.SettingsAggregate;
@@ -151,5 +152,52 @@ public sealed class AiBehaviorPreferenceConfiguration : IEntityTypeConfiguration
         p.ToTable("behavior_preferences");
         p.Property(x => x.UserId).HasMaxLength(AiBehaviorEvent.UserIdLength);
         p.HasIndex(x => new { x.TenantId, x.UserId }).IsUnique();
+    }
+}
+
+public sealed class TrainingDatasetConfiguration : IEntityTypeConfiguration<TrainingDataset>
+{
+    public void Configure(EntityTypeBuilder<TrainingDataset> d)
+    {
+        d.ToTable("training_datasets");
+        d.Property(x => x.Capability).HasMaxLength(TrainingDataset.CapabilityLength);
+        d.Property(x => x.ConsentLevel).HasConversion<int>();
+        d.Property(x => x.ContentHash).HasMaxLength(TrainingDataset.HashLength);
+        d.Property(x => x.CreatedBy).HasMaxLength(TrainingDataset.UserIdLength);
+        // The manifest and the pairs are text of bounded size (nvarchar(max), text, longtext or NCLOB).
+        d.Property(x => x.Manifest);
+        d.Property(x => x.Content);
+        d.HasIndex(x => new { x.TenantId, x.Capability, x.Version }).IsUnique();
+    }
+}
+
+public sealed class AdapterVersionConfiguration : IEntityTypeConfiguration<AdapterVersion>
+{
+    public void Configure(EntityTypeBuilder<AdapterVersion> a)
+    {
+        a.ToTable("adapters");
+        a.Property(x => x.Capability).HasMaxLength(CapabilityPolicy.CapabilityMaxLength);
+        a.Property(x => x.BaseModel).HasMaxLength(AdapterVersion.ModelLength);
+        a.Property(x => x.ServingModel).HasMaxLength(AdapterVersion.ModelLength);
+        a.Property(x => x.PreviousModel).HasMaxLength(AdapterVersion.ModelLength);
+        a.Property(x => x.Status).HasConversion<int>();
+        a.Property(x => x.RegisteredBy).HasMaxLength(TrainingDataset.UserIdLength);
+        a.HasIndex(x => new { x.TenantId, x.Capability, x.Status });
+        a.HasIndex(x => new { x.TenantId, x.ServingModel }).IsUnique();
+    }
+}
+
+public sealed class EvalRunConfiguration : IEntityTypeConfiguration<EvalRun>
+{
+    public void Configure(EntityTypeBuilder<EvalRun> e)
+    {
+        e.ToTable("eval_runs");
+        e.Property(x => x.Role).HasMaxLength(16);
+        e.Property(x => x.Model).HasMaxLength(EvalRun.NameLength);
+        e.Property(x => x.EvalSet).HasMaxLength(EvalRun.NameLength);
+        e.Property(x => x.EvalSetHash).HasMaxLength(TrainingDataset.HashLength);
+        e.Property(x => x.ReportedBy).HasMaxLength(TrainingDataset.UserIdLength);
+        e.Property(x => x.Scores);
+        e.HasIndex(x => new { x.TenantId, x.AdapterId, x.Role });
     }
 }

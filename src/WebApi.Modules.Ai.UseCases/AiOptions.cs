@@ -12,6 +12,9 @@ public sealed class AiOptions
     /// <summary>The operator's local Ollama: the default local provider of every tenant that has none of its own.</summary>
     public OllamaOptions Ollama { get; set; } = new();
 
+    /// <summary>Evaluation and opt-in fine-tuning (A6).</summary>
+    public TrainingOptions Training { get; set; } = new();
+
     /// <summary>How long a finished job's text and result stay readable (catch-up and result), in minutes.</summary>
     public int JobRetentionMinutes { get; set; } = 10;
 
@@ -77,4 +80,44 @@ public sealed class OllamaOptions
     public int Parallel { get; set; } = 2;
 
     public string ModelFor(bool structured) => structured && !string.IsNullOrWhiteSpace(StructuredModel) ? StructuredModel : ChatModel;
+}
+
+/// <summary>Settings of the evaluation and fine-tuning side (section <c>Ai:Training</c>); the operator's, not the tenant's.</summary>
+public sealed class TrainingOptions
+{
+    /// <summary>The capabilities that can be exported and tuned. SEO first: it is the one with feedback records and an eval set.</summary>
+    public string[] Capabilities { get; set; } = ["seo"];
+
+    /// <summary>The fewest pairs a dataset needs (one adapter per tenant is only worth it with enough accepted pairs).</summary>
+    public int MinPairs { get; set; } = 2000;
+
+    /// <summary>The most pairs one dataset holds (the newest are kept).</summary>
+    public int MaxPairs { get; set; } = 20000;
+
+    /// <summary>How many dataset versions per capability are kept when a new one is made; older ones an adapter does not use are deleted. 0: all.</summary>
+    public int KeepDatasetVersions { get; set; } = 3;
+
+    /// <summary>
+    /// The off-hours window (UTC, <c>HH:mm-HH:mm</c>, may pass midnight) in which a trainer may use the serving GPU. Empty: never.
+    /// The trainer asks <c>GET /training/status</c>; Module.Ai does not start or stop training.
+    /// </summary>
+    public string Window { get; set; } = "01:00-05:00";
+
+    /// <summary>The share of users a promoted adapter serves first (10, 50 or 100).</summary>
+    public int InitialRolloutPercent { get; set; } = 10;
+
+    public GateOptions Gate { get; set; } = new();
+}
+
+/// <summary>The promotion gate: an adapter must not be worse than the model it replaces, in every culture, on the same fixed set.</summary>
+public sealed class GateOptions
+{
+    /// <summary>The fewest eval posts per culture a report must cover.</summary>
+    public int MinEvalPerCulture { get; set; } = 30;
+
+    /// <summary>How much better the keyword F1 must be than the baseline's.</summary>
+    public double MinKeywordF1Gain { get; set; } = 0.03;
+
+    /// <summary>The slowest p95 latency allowed, as a multiple of the baseline's.</summary>
+    public double MaxP95Ratio { get; set; } = 1.5;
 }

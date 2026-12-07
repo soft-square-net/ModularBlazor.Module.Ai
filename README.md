@@ -32,8 +32,9 @@ The module's id, route prefix and database schema are `ai`.
 | Permission | Allows |
 | --- | --- |
 | `ai.use` | asking the assistant (start, follow, read and cancel your own jobs); shows the studio's Assistant panel |
-| `ai.configure` | the tenant's providers, keys, policies, budget and usage |
+| `ai.configure` | the tenant's providers, keys, policies, budget and usage; making and deleting training datasets, promoting an adapter, its rollout and rollback (A6) |
 | `ai.escalate` | the **Deep review** action, and the automatic retry on an external provider when the local answer fails validation (A4); without it nothing is ever sent outside |
+| `ai.train` | the training tool's account (A6): the training status, datasets (manifest and pairs), registering adapters and reporting eval results; it cannot make an adapter serve |
 | `ai.behavior.read` | reserved, unused: behavior data is never readable by anyone but the person it is about (decided for A5), so no route needs it |
 
 ## API (under `/api/ai`)
@@ -70,6 +71,13 @@ The module's id, route prefix and database schema are `ai`.
 | `GET /behavior/privacy`, `PUT /behavior/privacy` `{ optedOut }` | signed in | the caller's tracking state (tenant switch, own opt-out, retention, how many events are stored); opting out deletes the caller's events at once |
 | `GET /behavior/mine?take=`, `DELETE /behavior/mine` | signed in | the caller's own stored events, and deleting them; nobody else's, whatever the caller's rights |
 | `GET /shortcuts/next?postKind=&view=` | `ai.use` | `{ chips: [{ id, capability, reason }], roleKey, personalized }`: the actions to offer next (below) |
+| `GET /training/status` | `ai.train` | the off-hours window and whether it is open, the tenant's consent, per capability the eligible pairs, the minimum, the datasets and the active adapter (A6) |
+| `POST /training/datasets`, `DELETE /training/datasets/{id}` | `ai.configure` | export the next immutable dataset version (403 without consent, 409 under `MinPairs`); delete one no serving or candidate adapter uses |
+| `GET /training/datasets?capability=`, `GET /training/datasets/{id}/manifest`, `GET /training/datasets/{id}/data` | `ai.train` | the versions, a manifest (JSON) and its pairs (JSON lines); 403 once the consent no longer allows the level |
+| `POST /training/adapters`, `GET /training/adapters?capability=` | `ai.train` | register a trained adapter as a candidate; the registry |
+| `POST /training/adapters/{id}/eval`, `GET /training/adapters/{id}/gate` | `ai.train` | report a baseline or candidate eval run; the gate's verdict and reasons |
+| `POST /training/adapters/{id}/promote`, `POST /training/adapters/{id}/rollout` `{ percent }` | `ai.configure` | promote (409 unless the gate passes), widen to 50 or 100 % |
+| `POST /training/rollback/{capability}` | `ai.configure` | one action back to the previous model name |
 
 A job belongs to the user who started it: anyone else (another user, another tenant) gets 404.
 
@@ -399,6 +407,50 @@ has no free-text field; a user reads and deletes only their own events; the chip
 reporter, and without a desk they are the defaults; recent use counts only for the person themself and only while tracking is
 active; the module still unloads.
 
+## Evaluation and fine-tuning, opt-in (phase A6)
+
+A tenant with enough editor feedback can get its **own fine-tuned adapter** for SEO. Module.Ai exports the data, keeps the
+adapter registry, runs the promotion gate, rolls the adapter out to a share of users and rolls it back; the training itself is a
+separate tool. The contract with it is [docs/training-interface.md](docs/training-interface.md).
+
+**Consent first.** `trainingConsent` is `none` by default: feedback then only feeds the tenant's own few-shot examples, and
+exporting is refused (403). `ownAdapter` allows datasets and an adapter that serves only this tenant; `contribute` also allows a
+`contribute` dataset. A record enters a dataset only if its **consent snapshot** (when the editor decided) reaches the dataset's
+level; the consent the tenant has *now* must also allow it. Lowering the consent deletes the datasets above the new level and
+switches the adapter off at once. The local-only lock is untouched: an adapter is a local model, and an external route is never
+changed to one.
+
+**Datasets** (`POST /training/datasets`, `ai.configure`) are versioned and immutable (a new export is a new version; nothing in
+one can change). Filters: cultures, post kind, dates, dispositions (accepted and edited by default), external drafts (out by
+default). Left out and counted in the manifest: expired, no consent, external, rejected, filtered, **sensitive** (a record whose
+text the redaction rules would touch: an e-mail, a number, a key, a token, so it is dropped whole), duplicates (the same input:
+the newest wins) and over the limit. A line holds the culture, the post kind, the input summary, the kept values, the draft when
+it was edited and the disposition: no user, job, tenant or time. The manifest carries the SHA-256 of the pairs. Fewer pairs than
+`Ai:Training:MinPairs` (2,000) save nothing. Older versions beyond `Ai:Training:KeepDatasetVersions` are deleted unless an
+adapter uses them.
+
+**Adapters, eval and the gate.** The trainer registers its adapter as a `candidate` (`POST /training/adapters`, `ai.train`) under
+its own Ollama model name, then reports two runs of the fixed eval set (`eval/Ai.Eval --report <file> --role baseline|candidate`):
+the model being replaced and the adapter. `POST /training/adapters/{id}/promote` (`ai.configure`) promotes it **only if the gate
+passes**, in every culture, on the same set: schema and length pass rates not below the baseline's, keyword F1 at least 0.03
+above it, p95 latency at most 1.5 times it, 30+ posts per culture. Otherwise 409 with the reasons, and it stays a candidate.
+
+**Rollout and rollback.** A promoted adapter serves 10 % of the tenant's users (sticky per user: a hash of tenant, user and
+adapter), widened to 50 and 100 % by `POST /training/adapters/{id}/rollout`; the others keep the model it replaced.
+`POST /training/rollback/seo` is **one action**: the adapter is retired and the capability serves the previous model name again
+(the previous adapter at 100 %, or the base model).
+
+**Window.** `Ai:Training:Window` (UTC, `01:00-05:00`) is when the trainer may use the serving GPU; `GET /training/status` says
+whether it is open. Module.Ai starts no training run and pauses nothing.
+
+**Migration.** `TrainingAndAdapters` (all four engines): `training_datasets`, `adapters`, `eval_runs`.
+
+**Tests.** Records captured without consent are excluded (even after the tenant consents later), consent `none` exports nothing,
+sensitive and duplicate records are left out, no identity is in a line, a dataset version never changes, another tenant's records
+never enter; a failing or unevaluated candidate is not promoted, a passing one serves 10 % sticky per user, rollback restores the
+previous model name (adapter, then base model), revoking consent switches the adapter off and deletes the datasets above the
+level, an external route is never switched; the module still unloads.
+
 ## Settings (Host Modules page)
 
 | Key | Default | |
@@ -419,6 +471,12 @@ active; the module still unloads.
 | `Ai:BehaviorRetentionDays` | `365` | how long a behavior event is kept (purged on the way; 0: until deleted) |
 | `Ai:BehaviorBatchSize` | `20` | the most events one `POST /behavior` carries |
 | `Ai:ShortcutCount` / `ShortcutRecentDays` | `4` / `30` | chips shown, and how far back a person's own use counts |
+| `Ai:Training:Capabilities` | `["seo"]` | the capabilities that can be exported and tuned (A6) |
+| `Ai:Training:MinPairs` / `MaxPairs` | `2000` / `20000` | the fewest and most pairs in a dataset |
+| `Ai:Training:KeepDatasetVersions` | `3` | dataset versions kept per capability (older ones no adapter uses are deleted; 0: all) |
+| `Ai:Training:Window` | `01:00-05:00` | the off-hours window (UTC) the trainer may use the serving GPU in; empty: never |
+| `Ai:Training:InitialRolloutPercent` | `10` | the share of users a promoted adapter serves first (10, 50 or 100) |
+| `Ai:Training:Gate:MinEvalPerCulture` / `MinKeywordF1Gain` / `MaxP95Ratio` | `30` / `0.03` / `1.5` | the promotion gate |
 | `Ai:FewShotExamples` / `FewShotChars` / `FewShotCandidates` | `2` / `600` / `40` | accepted pairs put in a prompt, characters of each, newest kept pairs the best matches are picked from (0 examples: off) |
 
 ## Client
@@ -555,8 +613,11 @@ http://localhost:5080/scalar. Data stays in the Docker volumes `ai-playground-da
 - **Saved and published events.** `IStudioHandle` has no event for them (only `Changed`), so nothing sends those two behavior
   types yet. They need a studio event contract in the platform, proposed separately.
 - **Manager or aggregate views of behavior**, and any use of behavior outside a person's own chips. Not built, by decision.
-- **Dataset export and fine-tuning** (A6). The feedback is kept in a training-ready shape with the
-  consent it was captured under, but nothing reads it for training yet.
+- **The training tool itself** (`ModularBlazor.Ai.Training`). A6 builds the Module.Ai side and the contract
+  ([docs/training-interface.md](docs/training-interface.md)); where the tool lives is still to be decided.
+- **A shared (`contribute`) adapter.** Contribute datasets are exported per tenant; nothing serves a cross-tenant adapter yet.
+- **Training screens.** Datasets, adapters, the gate and rollback are API only; there is no page for them yet.
+- **Fuller training inputs.** A pair carries the 600-character input summary A4 keeps, not the whole post.
 - **Search S2 grounding** needs a Search that has `similar-text`; an older Search is served by the S1 stand-in.
 - **Votes need tagged posts.** A tenant with few published posts that carry Keyword values gets few or no votes (the
   answer is then the model's alone).

@@ -13,6 +13,8 @@
 //       [--culture ar|en] [--limit 10] [--min-schema 0.95] [--suite seo|formats|compose|analyze]
 // --suite keywords runs the keyword-suggestion eval (KeywordsEval.cs); --suite formats runs the format eval instead (FormatEval.cs); --suite compose the compose and rephrase eval (ComposeEval.cs).
 // Exit code 1 when the schema pass rate is below --min-schema (default 0: report only).
+// --report <file> [--role baseline|candidate] also writes the A6 eval report (POST /api/ai/training/adapters/{id}/eval body):
+// the scores per culture and the eval set's name and SHA-256, so the promotion gate compares two models on the same set.
 
 using System.Diagnostics;
 using System.Globalization;
@@ -219,7 +221,8 @@ internal sealed class NoOutput : IJobOutput
 }
 
 internal sealed record Args(string Endpoint, string Model, string? Culture, int? Limit, double MinSchema, string Suite = "seo",
-    string EmbedEndpoint = "http://localhost:11434", string EmbedModel = "bge-m3", int Votes = 5, double MinF1 = 0)
+    string EmbedEndpoint = "http://localhost:11434", string EmbedModel = "bge-m3", int Votes = 5, double MinF1 = 0,
+    string? Report = null, string Role = "candidate")
 {
     public static Args Parse(string[] args)
     {
@@ -234,7 +237,9 @@ internal sealed record Args(string Endpoint, string Model, string? Culture, int?
             Value("--embed-endpoint") ?? Environment.GetEnvironmentVariable("OLLAMA_EMBED_ENDPOINT") ?? "http://localhost:11434",
             Value("--embed-model") ?? "bge-m3",
             int.TryParse(Value("--votes"), out var votes) ? votes : 5,
-            double.TryParse(Value("--min-f1"), CultureInfo.InvariantCulture, out var minF1) ? minF1 : 0);
+            double.TryParse(Value("--min-f1"), CultureInfo.InvariantCulture, out var minF1) ? minF1 : 0,
+            Value("--report"),
+            Value("--role") ?? "candidate");
     }
 }
 
@@ -253,4 +258,41 @@ internal sealed class NoKeywords : IKeywordMatcher
 {
     public Task<IReadOnlyList<TermMatch>?> MatchAsync(ConceptMatchRequest request, CallerCredentials caller, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<TermMatch>?>(null);
+}
+
+/// <summary>
+/// The A6 eval report: what <c>POST /api/ai/training/adapters/{id}/eval</c> takes. The eval set is named <c>seo-v1</c> and identified
+/// by the SHA-256 of eval/data/*.jsonl (file names and bytes, in order), so a report made on other data never passes the gate.
+/// </summary>
+internal static class EvalReport
+{
+    public static async Task WriteAsync(string file, Args args, string root, IReadOnlyList<Score> scores)
+    {
+        using var sha = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        foreach (var path in Directory.GetFiles(Path.Combine(root, "eval", "data"), "*.jsonl").Order(StringComparer.Ordinal))
+        {
+            sha.AppendData(Encoding.UTF8.GetBytes(Path.GetFileName(path)));
+            sha.AppendData(await File.ReadAllBytesAsync(path));
+        }
+
+        var cultures = scores.GroupBy(s => s.Culture).OrderBy(g => g.Key, StringComparer.Ordinal).ToDictionary(g => g.Key, g =>
+        {
+            var list = g.ToList();
+            var seconds = list.Select(s => s.Seconds).Order().ToList();
+            return new
+            {
+                n = list.Count,
+                schemaPass = list.Count(s => s.Schema) / (double)list.Count,
+                lengthPass = list.Count(s => s.Lengths) / (double)list.Count,
+                keywordF1 = list.Average(s => s.KeywordF1),
+                p95Seconds = Percentile(seconds, 0.95)
+            };
+        });
+        var report = new { role = args.Role, model = args.Model, evalSet = "seo-v1", evalSetHash = Convert.ToHexStringLower(sha.GetHashAndReset()), cultures };
+        await File.WriteAllTextAsync(file, JsonSerializer.Serialize(report, new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true }));
+        Console.WriteLine($"Eval report ({args.Role}): {file}");
+    }
+
+    private static double Percentile(IReadOnlyList<double> sorted, double p) =>
+        sorted.Count == 0 ? 0 : sorted[Math.Clamp((int)Math.Ceiling(p * sorted.Count) - 1, 0, sorted.Count - 1)];
 }

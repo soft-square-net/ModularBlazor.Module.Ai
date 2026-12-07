@@ -51,7 +51,7 @@ public sealed class JobStarter(AiRouter router, IAiJobStore jobs, IAiJobQueue qu
             if (!mayEscalate) return Result<AiJob>.Forbidden("You may not ask for an external review: it needs the ai.escalate permission.");
             route = await router.EscalationAsync(capability, ct);
         }
-        else route = await router.RouteAsync(capability, ct);
+        else route = await router.RouteAsync(capability, ct, userId);
         if (!route.IsSuccess) return route.FailAs<RouteDecision, AiJob>();
 
         var escalates = !deepReview && mayEscalate && !route.Value.External && route.Value.PolicyMode == RoutingMode.LocalThenExternal;

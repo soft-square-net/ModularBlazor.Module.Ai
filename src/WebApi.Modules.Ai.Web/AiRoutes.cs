@@ -60,6 +60,21 @@ public sealed class AiRoutes : ICarterModule
         Behavior.ListMine.Map(behavior);
         Behavior.DeleteMine.Map(behavior);
 
+        var training = app.MapGroup("/training").WithTags("Training").AddEndpointFilter<AiProblemsFilter>();
+        Training.Status.Map(training);
+        Training.CreateDataset.Map(training);
+        Training.ListDatasets.Map(training);
+        Training.DatasetManifest.Map(training);
+        Training.DatasetData.Map(training);
+        Training.DeleteDataset.Map(training);
+        Training.RegisterAdapter.Map(training);
+        Training.ListAdapters.Map(training);
+        Training.ReportEval.Map(training);
+        Training.Gate.Map(training);
+        Training.Promote.Map(training);
+        Training.Rollout.Map(training);
+        Training.Rollback.Map(training);
+
         var shortcuts = app.MapGroup("/shortcuts").WithTags("Shortcuts").AddEndpointFilter<AiProblemsFilter>();
         Shortcuts.Next.Map(shortcuts);
 

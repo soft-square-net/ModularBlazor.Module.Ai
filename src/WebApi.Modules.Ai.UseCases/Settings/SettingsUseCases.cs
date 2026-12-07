@@ -5,6 +5,7 @@ using soft.square.net.WebApi.Modules.Ai.Core.ProviderAggregate.Specifications;
 using soft.square.net.WebApi.Modules.Ai.Core.SettingsAggregate;
 using soft.square.net.WebApi.Modules.Ai.Core.SettingsAggregate.Specifications;
 using soft.square.net.WebApi.Modules.Ai.Core.UsageAggregate;
+using soft.square.net.WebApi.Modules.Ai.Core.TrainingAggregate;
 
 namespace soft.square.net.WebApi.Modules.Ai.UseCases.Settings;
 
@@ -42,7 +43,8 @@ public sealed record UpdateSettingsCommand(int Version, bool LocalOnly, long? Mo
     bool TrackBehavior = false) : ICommand<Result<SettingsDto>>;
 
 public sealed class UpdateSettingsHandler(IRepository<AiSettings> settings, IReadRepository<AiProvider> providers, IReadRepository<AiUsageRecord> usage,
-    IAccessScopes access, Microsoft.Extensions.Options.IOptions<AiOptions> options, TimeProvider clock, IRepository<AiBehaviorEvent> behavior)
+    IAccessScopes access, Microsoft.Extensions.Options.IOptions<AiOptions> options, TimeProvider clock, IRepository<AiBehaviorEvent> behavior,
+    IRepository<TrainingDataset>? trainingDatasets = null)
     : ICommandHandler<UpdateSettingsCommand, Result<SettingsDto>>
 {
     public async ValueTask<Result<SettingsDto>> Handle(UpdateSettingsCommand command, CancellationToken ct)
@@ -71,6 +73,7 @@ public sealed class UpdateSettingsHandler(IRepository<AiSettings> settings, IRea
             .ToList();
         var isNew = tenant is null;
         tenant ??= AiSettings.Default();
+        var previousConsent = tenant.TrainingConsent;
         try
         {
             tenant.Update(access.UserId ?? "", command.LocalOnly, command.MonthlyExternalTokenBudget, changes, clock.GetUtcNow(),
@@ -83,6 +86,14 @@ public sealed class UpdateSettingsHandler(IRepository<AiSettings> settings, IRea
 
         // Turning tracking off removes what it recorded: nothing is kept for a tenant that does not track.
         if (!command.TrackBehavior) await behavior.DeleteRangeAsync(new ExpiredBehaviorSpec(null), ct);
+
+        // Consent is revocable (A6): datasets made for a higher level than the tenant now allows are deleted. (An adapter stops
+        // serving at once: the router checks the consent as it is now. It stays registered, switched off.)
+        if (trainingDatasets is not null && command.TrainingConsent < previousConsent)
+        {
+            var revoked = (await trainingDatasets.ListAsync(new DatasetsSpec(), ct)).Where(d => d.ConsentLevel > command.TrainingConsent).ToList();
+            if (revoked.Count > 0) await trainingDatasets.DeleteRangeAsync(revoked, ct);
+        }
 
         if (isNew) await settings.AddAsync(tenant, ct);
         else await settings.UpdateAsync(tenant, ct);
