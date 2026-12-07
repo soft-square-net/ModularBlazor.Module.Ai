@@ -178,22 +178,30 @@
             <label class="mud-input-label" for="ai-p-endpoint">@L["Endpoint"]</label>
             <div class="mud-input-wrapper">
               <input id="ai-p-endpoint" type="url" class="mud-input-slot" @bind="_form.Endpoint" maxlength="500"
-                     placeholder="@(_form.Kind == "openai" ? "https://api.openai.com/v1" : "http://gpu-host:11434")" />
+                     placeholder="@(_form.Kind switch { "openai" => "https://api.openai.com/v1", "azure-openai" => "https://my-resource.openai.azure.com", _ => "http://gpu-host:11434" })" />
             </div>
           </div>
           <div class="mud-input-control">
-            <label class="mud-input-label" for="ai-p-chat">@L["Chat model"]</label>
+            <label class="mud-input-label" for="ai-p-chat">@(IsAzure ? L["Deployment name"] : L["Chat model"])</label>
             <div class="mud-input-wrapper"><input id="ai-p-chat" class="mud-input-slot" @bind="_form.ChatModel" required maxlength="200" /></div>
           </div>
           <div class="mud-input-control">
-            <label class="mud-input-label" for="ai-p-structured">@L["Structured model (optional)"]</label>
+            <label class="mud-input-label" for="ai-p-structured">@(IsAzure ? L["Structured deployment (optional)"] : L["Structured model (optional)"])</label>
             <div class="mud-input-wrapper"><input id="ai-p-structured" class="mud-input-slot" @bind="_form.StructuredModel" maxlength="200" /></div>
           </div>
           <div class="mud-input-control">
             <label class="mud-input-label" for="ai-p-region">@L["Region (optional)"]</label>
             <div class="mud-input-wrapper"><input id="ai-p-region" class="mud-input-slot" @bind="_form.Region" maxlength="50" placeholder="eu" /></div>
           </div>
-          @if (_form.Kind is "openai" or "openai-compatible")
+          @if (IsAzure)
+          {
+            <div class="mud-input-control">
+              <label class="mud-input-label" for="ai-p-apiversion">@L["API version"]</label>
+              <div class="mud-input-wrapper"><input id="ai-p-apiversion" class="mud-input-slot" @bind="_form.ApiVersion" maxlength="30" placeholder="2024-10-21" /></div>
+              <div class="mud-input-helper-text">@L["Empty: 2024-10-21. Must support structured output (json_schema)."]</div>
+            </div>
+          }
+          @if (_form.Kind is "openai" or "openai-compatible" or "azure-openai")
           {
             <div class="mud-input-control">
               <label class="mud-input-label" for="ai-p-in">@L["Price per million input tokens (optional)"]</label>
@@ -353,7 +361,9 @@
   private static readonly string[] CapabilityKeys = ["seo", "compose", "analyze", "keywords", "format", "media", "seo-defaults"];
 
   private static readonly (string Kind, string Name)[] Kinds =
-    [("ollama", "Ollama (local)"), ("openai", "OpenAI"), ("openai-compatible", "OpenAI-compatible")];
+    [("ollama", "Ollama (local)"), ("openai", "OpenAI"), ("azure-openai", "Azure OpenAI"), ("openai-compatible", "OpenAI-compatible")];
+
+  private bool IsAzure => _form?.Kind == "azure-openai";
 
   private SettingsDto? _settings;
   private bool _localOnly = true;
@@ -459,7 +469,8 @@
     {
       Name = _form!.Name, Kind = _form.Kind, Endpoint = Blank(_form.Endpoint), Region = Blank(_form.Region),
       ChatModel = _form.ChatModel, StructuredModel = Blank(_form.StructuredModel), Enabled = _form.Enabled,
-      InputPricePerMillion = _form.InputPrice, OutputPricePerMillion = _form.OutputPrice, Currency = Blank(_form.Currency)
+      InputPricePerMillion = _form.InputPrice, OutputPricePerMillion = _form.OutputPrice, Currency = Blank(_form.Currency),
+      ApiVersion = _form.Kind == "azure-openai" ? Blank(_form.ApiVersion) : null
     };
     var saved = _form.Id is { } id
       ? await Api.UpdateProviderAsync(id, new ProviderChange { Version = _form.Version, Fields = fields })
@@ -550,12 +561,13 @@
     public double? InputPrice { get; set; }
     public double? OutputPrice { get; set; }
     public string? Currency { get; set; }
+    public string? ApiVersion { get; set; }
     public string? SecretHint { get; init; }
 
     public static ProviderForm From(ProviderDto p) => new()
     {
       Id = p.Id, Version = p.Version, Name = p.Name, Kind = p.Kind, Endpoint = p.Endpoint, Region = p.Region,
-      ChatModel = p.ChatModel, StructuredModel = p.StructuredModel, Enabled = p.Enabled, SecretHint = p.SecretHint,
+      ChatModel = p.ChatModel, StructuredModel = p.StructuredModel, Enabled = p.Enabled, SecretHint = p.SecretHint, ApiVersion = p.ApiVersion,
       InputPrice = p.InputPricePerMillion, OutputPrice = p.OutputPricePerMillion, Currency = p.Currency
     };
   }

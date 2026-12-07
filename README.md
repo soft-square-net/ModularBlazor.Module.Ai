@@ -360,6 +360,14 @@ and secret parameters, API keys, bearer tokens, JWTs, IBANs and long digit runs 
 **Residency.** The tenant lists the regions an external provider may be in (*Settings*); a provider outside the list,
 or without a region when a list is set, is refused. An empty list allows any.
 
+**Azure OpenAI.** An `azure-openai` provider has the resource's endpoint (`https://<resource>.openai.azure.com`, a
+trailing `/openai` is accepted), a deployment name as its chat model (and optionally one for structured answers), and an
+API version (`apiVersion`, default `2024-10-21`; it must support `json_schema` structured output). Calls go to
+`{endpoint}/openai/deployments/{deployment}/chat/completions?api-version=...` with the key in the `api-key` header. The
+key is stored like the others: encrypted, write-only, only its last 4 characters shown, and `POST /providers/{id}/test`
+makes a tiny call. Same rules as every external provider: lock, policy, `ai.escalate`, region, budget and redaction.
+Migration `AzureApiVersion` adds the column (null for the other kinds).
+
 **Providers and cost.** `openai` (`max_completion_tokens`) and `openai-compatible` (`max_tokens`) speak the chat
 completions wire format directly (no vendor SDK, so the module still unloads). A provider can carry a price per million
 input and output tokens and a currency; each external call is metered with its cost, and the usage page shows
@@ -660,7 +668,6 @@ http://localhost:5080/scalar. Data stays in the Docker volumes `ai-playground-da
 
 ## Not in this version
 
-- **Azure OpenAI.** `openai` and `openai-compatible` are served (below); Azure's own URL and key scheme is not.
 - **Saved and published events.** `IStudioHandle` has no event for them (only `Changed`), so nothing sends those two behavior
   types yet. They need a studio event contract in the platform, proposed separately.
 - **Manager or aggregate views of behavior**, and any use of behavior outside a person's own chips. Not built, by decision.

@@ -3426,6 +3426,12 @@
           "currency": {
             "type": "string",
             "default": "USD"
+          },
+          "apiVersion": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -3486,6 +3492,12 @@
             "format": "double"
           },
           "currency": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "apiVersion": {
             "type": [
               "null",
               "string"

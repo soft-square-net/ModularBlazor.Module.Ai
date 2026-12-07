@@ -15,6 +15,10 @@ public sealed class AiProvider : AggregateRoot<int>, ITenantOwned
     public const int ProtectedSecretMaxLength = 4000;
     public const int SecretHintLength = 4;
     public const int UserIdLength = 128;
+    public const int ApiVersionMaxLength = 30;
+
+    /// <summary>The Azure OpenAI API version a new <c>azure-openai</c> provider uses when none is given (the GA version of chat completions with structured output).</summary>
+    public const string DefaultAzureApiVersion = "2024-10-21";
 
     private AiProvider() { } // EF Core
 
@@ -29,7 +33,10 @@ public sealed class AiProvider : AggregateRoot<int>, ITenantOwned
     /// <summary>Where the provider processes data (e.g. <c>eu</c>), for the tenant's residency rule. Null: unknown.</summary>
     public string? Region { get; private set; }
 
-    /// <summary>The model for chat and streaming (compose, rephrase).</summary>
+    /// <summary>The Azure OpenAI API version (<c>api-version</c>, e.g. <c>2024-10-21</c>); null for the other kinds.</summary>
+    public string? ApiVersion { get; private set; }
+
+    /// <summary>The model for chat and streaming (compose, rephrase). For <c>azure-openai</c>: the deployment name.</summary>
     public string ChatModel { get; private set; } = "";
 
     /// <summary>The model for structured answers (SEO, analysis); null means <see cref="ChatModel"/>.</summary>
@@ -89,19 +96,20 @@ public sealed class AiProvider : AggregateRoot<int>, ITenantOwned
     public string ModelFor(bool structured) => structured && !string.IsNullOrWhiteSpace(StructuredModel) ? StructuredModel : ChatModel;
 
     public static AiProvider Create(string createdBy, string name, string kind, string? endpoint, string? region, string chatModel,
-        string? structuredModel, bool enabled, DateTimeOffset now)
+        string? structuredModel, bool enabled, DateTimeOffset now, string? apiVersion = null)
     {
         if (string.IsNullOrWhiteSpace(createdBy)) throw new DomainException("A provider needs the user who adds it.");
         if (!ProviderKinds.IsKnown(kind))
             throw new DomainException($"Unknown provider kind '{kind}'; use one of: {string.Join(", ", ProviderKinds.All)}.");
         var provider = new AiProvider { Kind = kind, CreatedBy = createdBy, CreatedAt = now, UpdatedAt = now };
-        provider.Set(name, endpoint, region, chatModel, structuredModel, enabled);
+        provider.Set(name, endpoint, region, chatModel, structuredModel, enabled, apiVersion);
         return provider;
     }
 
-    public void Update(string name, string? endpoint, string? region, string chatModel, string? structuredModel, bool enabled, DateTimeOffset now)
+    public void Update(string name, string? endpoint, string? region, string chatModel, string? structuredModel, bool enabled, DateTimeOffset now,
+        string? apiVersion = null)
     {
-        Set(name, endpoint, region, chatModel, structuredModel, enabled);
+        Set(name, endpoint, region, chatModel, structuredModel, enabled, apiVersion);
         Touch(now);
     }
 
@@ -133,8 +141,17 @@ public sealed class AiProvider : AggregateRoot<int>, ITenantOwned
         Version++;
     }
 
-    private void Set(string name, string? endpoint, string? region, string chatModel, string? structuredModel, bool enabled)
+    private void Set(string name, string? endpoint, string? region, string chatModel, string? structuredModel, bool enabled, string? apiVersion)
     {
+        var version = apiVersion?.Trim() ?? "";
+        if (Kind == ProviderKinds.AzureOpenAi)
+        {
+            if (version.Length == 0) version = DefaultAzureApiVersion;
+            if (version.Length > ApiVersionMaxLength || !IsApiVersion(version))
+                throw new DomainException("The API version looks like 2024-10-21 or 2025-01-01-preview.");
+        }
+        else if (version.Length > 0) throw new DomainException($"Only an {ProviderKinds.AzureOpenAi} provider has an API version.");
+
         if (string.IsNullOrWhiteSpace(name) || name.Trim().Length > NameMaxLength)
             throw new DomainException($"A provider needs a name (at most {NameMaxLength} characters).");
         var address = endpoint?.Trim() ?? "";
@@ -155,5 +172,10 @@ public sealed class AiProvider : AggregateRoot<int>, ITenantOwned
         ChatModel = chatModel.Trim();
         StructuredModel = string.IsNullOrWhiteSpace(structuredModel) ? null : structuredModel.Trim();
         Enabled = enabled;
+        ApiVersion = Kind == ProviderKinds.AzureOpenAi ? version : null;
     }
+
+    /// <summary><c>yyyy-mm-dd</c>, optionally followed by <c>-preview</c> (Azure's form).</summary>
+    private static bool IsApiVersion(string value) =>
+        System.Text.RegularExpressions.Regex.IsMatch(value, @"^\d{4}-\d{2}-\d{2}(-preview)?$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 }
