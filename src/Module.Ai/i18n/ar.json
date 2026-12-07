@@ -285,5 +285,9 @@
   "Last action": "آخر إجراء",
   "Show": "عرض",
   "Actions of {0}": "إجراءات {0}",
-  "Nobody in your team.": "لا أحد في فريقك."
+  "Nobody in your team.": "لا أحد في فريقك.",
+  "Deployment name": "اسم النشر",
+  "Structured deployment (optional)": "نشر الإجابات المنظّمة (اختياري)",
+  "API version": "إصدار الواجهة البرمجية",
+  "Empty: 2024-10-21. Must support structured output (json_schema).": "فارغ: 2024-10-21. يجب أن يدعم الإخراج المنظّم (json_schema)."
 }

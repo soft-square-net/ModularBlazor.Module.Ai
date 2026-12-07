@@ -317,6 +317,10 @@ namespace soft.square.net.WebApi.Modules.Ai.Infrastructure.Data.Migrations.MySql
                         .ValueGeneratedOnAdd()
                         .HasColumnType("int");
 
+                    b.Property<string>("ApiVersion")
+                        .HasMaxLength(30)
+                        .HasColumnType("varchar(30)");
+
                     b.Property<string>("ChatModel")
                         .IsRequired()
                         .HasMaxLength(200)

@@ -72,6 +72,26 @@ public sealed class EscalationTests
     }
 
     [Fact]
+    public async Task An_azure_provider_escalates_under_the_same_rules_and_its_route_carries_the_api_version()
+    {
+        var azure = Fakes.WithId(AiProvider.Create("u1", "Azure", ProviderKinds.AzureOpenAi, "https://contoso-test.openai.azure.com", "eu",
+            "chat-deploy", "structured-deploy", true, TestClock.Start, "2025-01-01-preview"), 7);
+        azure.SetSecret("protected", "azure-test-key-1234", TestClock.Start);
+        _known.Add(azure);
+        Tenant(localOnly: false, 1_000_000, RoutingMode.LocalThenExternal, regions: "eu");
+
+        var route = await Router().EscalationAsync(Capabilities.Seo, default);
+
+        route.IsSuccess.ShouldBeTrue();
+        route.Value.Kind.ShouldBe(ProviderKinds.AzureOpenAi);
+        route.Value.Model.ShouldBe("structured-deploy");
+        route.Value.ApiVersion.ShouldBe("2025-01-01-preview");
+
+        Tenant(localOnly: true, 1_000_000, RoutingMode.LocalThenExternal, regions: "eu");
+        (await Router().EscalationAsync(Capabilities.Seo, default)).Status.ShouldBe(Ardalis.Result.ResultStatus.Forbidden);
+    }
+
+    [Fact]
     public async Task The_local_only_lock_refuses_an_escalation_and_nothing_is_served_locally_instead()
     {
         _known.Add(Fakes.OpenAi(7));

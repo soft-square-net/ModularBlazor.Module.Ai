@@ -65,7 +65,7 @@ public sealed class ModuleUnloadTests
             var factory = provider.GetRequiredService(factoryType);
             var routeType = useCases.GetType($"{Root}.UseCases.Routing.RouteDecision", throwOnError: true)!;
             var routeArgs = new object?[] { "ollama", null, "http://localhost:11434", "qwen3:8b", false, null, null, null, null, null, null,
-                Enum.ToObject(context.LoadFromAssemblyName(new AssemblyName($"{Root}.Core")).GetType($"{Root}.Core.RoutingMode", throwOnError: true)!, 0) };
+                Enum.ToObject(context.LoadFromAssemblyName(new AssemblyName($"{Root}.Core")).GetType($"{Root}.Core.RoutingMode", throwOnError: true)!, 0), null };
             var route = Activator.CreateInstance(routeType, routeArgs);
             var client = (IDisposable)factoryType.GetMethod("Create")!.Invoke(factory, [route, "acme"])!;
             client.Dispose();
@@ -79,6 +79,12 @@ public sealed class ModuleUnloadTests
             routeArgs[5] = protectedKey;
             var external = (IDisposable)factoryType.GetMethod("Create")!.Invoke(factory, [Activator.CreateInstance(routeType, routeArgs), "acme"])!;
             external.Dispose();
+
+            // And an Azure OpenAI deployment (same adapter, its own address and header).
+            routeArgs[0] = "azure-openai";
+            routeArgs[12] = "2024-10-21";
+            var azure = (IDisposable)factoryType.GetMethod("Create")!.Invoke(factory, [Activator.CreateInstance(routeType, routeArgs), "acme"])!;
+            azure.Dispose();
 
             foreach (var port in new[] { "Seo.IPostReader", "Seo.IFieldCatalog" })
                 provider.GetRequiredService(useCases.GetType($"{Root}.UseCases.{port}", throwOnError: true)!).ShouldNotBeNull();

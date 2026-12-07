@@ -14,14 +14,31 @@ namespace soft.square.net.WebApi.Modules.Ai.Infrastructure.Providers;
 /// event), structured output (<c>response_format</c> <c>json_schema</c>), temperature and the output limit. Written against the
 /// wire format and not a vendor SDK, so the module carries no extra assembly (an SDK is one more thing that can keep the module's
 /// load context alive) and any compatible server works.
-/// <para>The key is sent as a bearer token and is never logged or put into an error. A failed call throws with the status and the
+/// <para><c>azure-openai</c> (<paramref name="azureApiVersion"/> set): the same wire format at
+/// <c>POST {endpoint}/openai/deployments/{deployment}/chat/completions?api-version=...</c>, where the deployment is <paramref name="model"/>,
+/// the key goes in the <c>api-key</c> header and the output limit is <c>max_tokens</c>.</para>
+/// <para>The key is sent as a bearer token (Azure: <c>api-key</c>) and is never logged or put into an error. A failed call throws with the status and the
 /// provider's error type and code only: the provider's message can quote part of the key.</para>
 /// </summary>
-public sealed class OpenAiChatClient(HttpClient http, string endpoint, string model, string apiKey, bool newTokenLimit) : IChatClient
+public sealed class OpenAiChatClient(HttpClient http, string endpoint, string model, string apiKey, bool newTokenLimit, string? azureApiVersion = null)
+    : IChatClient
 {
     public const string DefaultEndpoint = "https://api.openai.com/v1";
 
-    private readonly Uri _url = new(Normalize(endpoint) + "/chat/completions");
+    private readonly Uri _url = new(azureApiVersion is null
+        ? Normalize(endpoint) + "/chat/completions"
+        : AzureUrl(endpoint, model, azureApiVersion));
+
+    /// <summary>
+    /// An Azure OpenAI deployment's chat-completions address. The endpoint is the resource's
+    /// (<c>https://name.openai.azure.com</c>); a trailing <c>/openai</c> is accepted too.
+    /// </summary>
+    public static string AzureUrl(string endpoint, string deployment, string apiVersion)
+    {
+        var root = (endpoint ?? "").Trim().TrimEnd('/');
+        if (root.EndsWith("/openai", StringComparison.OrdinalIgnoreCase)) root = root[..^"/openai".Length];
+        return $"{root}/openai/deployments/{Uri.EscapeDataString(deployment)}/chat/completions?api-version={Uri.EscapeDataString(apiVersion)}";
+    }
 
     /// <summary>The base address with no trailing slash; empty means OpenAI's own.</summary>
     public static string Normalize(string? endpoint) => string.IsNullOrWhiteSpace(endpoint) ? DefaultEndpoint : endpoint.Trim().TrimEnd('/');
@@ -70,7 +87,8 @@ public sealed class OpenAiChatClient(HttpClient http, string endpoint, string mo
     private async Task<HttpResponseMessage> SendAsync(JsonObject body, CancellationToken ct)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, _url) { Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json") };
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+        if (azureApiVersion is null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+        else request.Headers.Add("api-key", apiKey);
         var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
         if (response.IsSuccessStatusCode) return response;
 
@@ -111,7 +129,7 @@ public sealed class OpenAiChatClient(HttpClient http, string endpoint, string mo
         var body = new JsonObject { ["model"] = options?.ModelId ?? model, ["messages"] = list, ["stream"] = stream };
         if (stream) body["stream_options"] = new JsonObject { ["include_usage"] = true };
         if (options?.Temperature is { } temperature) body["temperature"] = temperature;
-        if (options?.MaxOutputTokens is { } max) body[newTokenLimit ? "max_completion_tokens" : "max_tokens"] = max;
+        if (options?.MaxOutputTokens is { } max) body[newTokenLimit && azureApiVersion is null ? "max_completion_tokens" : "max_tokens"] = max;
         if (options?.ResponseFormat is ChatResponseFormatJson json)
             body["response_format"] = json.Schema is { } schema
                 ? new JsonObject

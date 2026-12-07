@@ -6649,6 +6649,9 @@ namespace soft.square.net.WebApi.Modules.Ai.Client
         [System.Text.Json.Serialization.JsonPropertyName("currency")]
         public string? Currency { get; set; } = "USD";
 
+        [System.Text.Json.Serialization.JsonPropertyName("apiVersion")]
+        public string? ApiVersion { get; set; } = default!;
+
         private System.Collections.Generic.IDictionary<string, object>? _additionalProperties;
 
         [System.Text.Json.Serialization.JsonExtensionData]
@@ -6696,6 +6699,9 @@ namespace soft.square.net.WebApi.Modules.Ai.Client
 
         [System.Text.Json.Serialization.JsonPropertyName("currency")]
         public string? Currency { get; set; } = default!;
+
+        [System.Text.Json.Serialization.JsonPropertyName("apiVersion")]
+        public string? ApiVersion { get; set; } = default!;
 
         private System.Collections.Generic.IDictionary<string, object>? _additionalProperties;
 

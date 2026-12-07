@@ -14,19 +14,21 @@ namespace soft.square.net.WebApi.Modules.Ai.UseCases.Providers;
 /// </summary>
 public sealed record ProviderDto(int Id, string Name, string Kind, string Endpoint, string? Region, string ChatModel, string? StructuredModel,
     bool Enabled, bool Local, bool Available, bool HasSecret, string? SecretHint, DateTimeOffset? SecretSetAt, DateTimeOffset UpdatedAt, int Version,
-    decimal? InputPricePerMillion = null, decimal? OutputPricePerMillion = null, string Currency = "USD")
+    decimal? InputPricePerMillion = null, decimal? OutputPricePerMillion = null, string Currency = "USD", string? ApiVersion = null)
 {
     public static ProviderDto From(AiProvider p, IChatClientFactory clients) =>
         new(p.Id, p.Name, p.Kind, p.Endpoint, p.Region, p.ChatModel, p.StructuredModel, p.Enabled, p.IsLocal, clients.Supports(p.Kind),
-            p.HasSecret, p.SecretHint, p.SecretSetAt, p.UpdatedAt, p.Version, p.InputPricePerMillion, p.OutputPricePerMillion, p.Currency);
+            p.HasSecret, p.SecretHint, p.SecretSetAt, p.UpdatedAt, p.Version, p.InputPricePerMillion, p.OutputPricePerMillion, p.Currency, p.ApiVersion);
 }
 
 /// <summary>The fields of a new or changed provider.</summary>
 /// <param name="InputPricePerMillion">Price of a million input tokens, for the usage page's cost (external providers only; null: unknown).</param>
 /// <param name="OutputPricePerMillion">Price of a million output tokens.</param>
 /// <param name="Currency">The prices' currency (ISO code); default USD.</param>
+/// <param name="ApiVersion"><c>azure-openai</c> only: the <c>api-version</c> (empty: <see cref="AiProvider.DefaultAzureApiVersion"/>). Its
+/// <paramref name="ChatModel"/> and <paramref name="StructuredModel"/> are deployment names.</param>
 public sealed record ProviderFields(string Name, string Kind, string? Endpoint, string? Region, string ChatModel, string? StructuredModel, bool Enabled,
-    decimal? InputPricePerMillion = null, decimal? OutputPricePerMillion = null, string? Currency = null);
+    decimal? InputPricePerMillion = null, decimal? OutputPricePerMillion = null, string? Currency = null, string? ApiVersion = null);
 
 /// <summary>What a test call answered: whether it worked, how long it took, and the error when it did not (never the key).</summary>
 public sealed record ProviderTestResult(bool Ok, int DurationMs, string? Model, string? Error);
@@ -55,7 +57,7 @@ public sealed class CreateProviderHandler(IRepository<AiProvider> providers, IAc
     public async ValueTask<Result<ProviderDto>> Handle(CreateProviderCommand command, CancellationToken ct)
     {
         var f = command.Fields;
-        var provider = AiProvider.Create(access.UserId ?? "", f.Name, f.Kind, f.Endpoint, f.Region, f.ChatModel, f.StructuredModel, f.Enabled, clock.GetUtcNow());
+        var provider = AiProvider.Create(access.UserId ?? "", f.Name, f.Kind, f.Endpoint, f.Region, f.ChatModel, f.StructuredModel, f.Enabled, clock.GetUtcNow(), f.ApiVersion);
         provider.SetPrices(f.InputPricePerMillion, f.OutputPricePerMillion, f.Currency, clock.GetUtcNow());
         await providers.AddAsync(provider, ct);
         return ProviderDto.From(provider, clients);
@@ -75,7 +77,7 @@ public sealed class UpdateProviderHandler(IRepository<AiProvider> providers, ICh
         if (provider.Version != command.Version) return Result<ProviderDto>.Conflict(ProviderResults.Stale(command.Id, provider.Version, command.Version));
         var f = command.Fields;
         if (f.Kind != provider.Kind) return Result<ProviderDto>.Invalid(new ValidationError(nameof(f.Kind), "A provider's kind cannot change; add a new provider."));
-        provider.Update(f.Name, f.Endpoint, f.Region, f.ChatModel, f.StructuredModel, f.Enabled, clock.GetUtcNow());
+        provider.Update(f.Name, f.Endpoint, f.Region, f.ChatModel, f.StructuredModel, f.Enabled, clock.GetUtcNow(), f.ApiVersion);
         provider.SetPrices(f.InputPricePerMillion, f.OutputPricePerMillion, f.Currency, clock.GetUtcNow());
         await providers.UpdateAsync(provider, ct);
         return ProviderDto.From(provider, clients);
@@ -160,7 +162,8 @@ public sealed class TestProviderHandler(IReadRepository<AiProvider> providers, I
             if (!clients.Supports(provider.Kind))
                 return new ProviderTestResult(false, 0, provider.ChatModel, $"Provider kind '{provider.Kind}' is not available in this version.");
             if (!provider.IsLocal && !provider.HasSecret) return new ProviderTestResult(false, 0, provider.ChatModel, "The provider has no API key.");
-            route = new RouteDecision(provider.Kind, provider.Id, provider.Endpoint, provider.ChatModel, !provider.IsLocal, provider.ProtectedSecret, null, provider.Region);
+            route = new RouteDecision(provider.Kind, provider.Id, provider.Endpoint, provider.ChatModel, !provider.IsLocal, provider.ProtectedSecret, null, provider.Region,
+                ApiVersion: provider.ApiVersion);
         }
         else
         {

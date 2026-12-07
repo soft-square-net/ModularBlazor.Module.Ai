@@ -330,6 +330,10 @@ namespace soft.square.net.WebApi.Modules.Ai.Infrastructure.Data.Migrations.Oracl
 
                     OraclePropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<string>("ApiVersion")
+                        .HasMaxLength(30)
+                        .HasColumnType("NVARCHAR2(30)");
+
                     b.Property<string>("ChatModel")
                         .IsRequired()
                         .HasMaxLength(200)
