@@ -43,7 +43,8 @@ public sealed class AiSettingsConfiguration : IEntityTypeConfiguration<AiSetting
         s.Property(x => x.UpdatedBy).HasMaxLength(AiSettings.UserIdLength);
         s.Property(x => x.Version).IsConcurrencyToken();
         s.Property(x => x.TrainingConsent).HasConversion<int>();
-        s.Property(x => x.AllowedRegions).HasMaxLength(AiSettings.AllowedRegionsMaxLength);
+        s.Property(x => x.AllowedRegions).HasMaxLength(AiSettings.AllowedRegionsMaxLength)
+            .HasField("_allowedRegions").UsePropertyAccessMode(PropertyAccessMode.Field);
         s.Ignore(x => x.RegionList);
         s.HasIndex(x => x.TenantId).IsUnique();
         s.HasMany(x => x.Policies).WithOne().HasForeignKey(x => x.AiSettingsId).OnDelete(DeleteBehavior.Cascade);

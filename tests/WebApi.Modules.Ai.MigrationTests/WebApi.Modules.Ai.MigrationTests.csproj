@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The migration harness: applies every Ai migration, one set per engine, to a real PostgreSQL, SQL Server, MySQL and
+    Oracle database in Docker (Testcontainers), runs the A6 training flow on it through the module's own handlers, runs
+    every Down and every Up again, and checks that each engine's model snapshot matches the model (no pending model
+    changes). Without Docker the database tests are skipped. Only made-up records: no tenant data.
+  -->
+
+  <ItemGroup>
+    <!-- The host-shared data layer (EF Core and the four engines' providers), which the module compiles against only. -->
+    <PackageReference Include="soft.square.net.WebApi.Data" Version="$(ModularBlazorPlatformVersion)" />
+    <PackageReference Include="Testcontainers.PostgreSql" Version="4.17.0" />
+    <PackageReference Include="Testcontainers.MsSql" Version="4.17.0" />
+    <PackageReference Include="Testcontainers.MySql" Version="4.17.0" />
+    <PackageReference Include="Testcontainers.Oracle" Version="4.17.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\WebApi.Modules.Ai.Infrastructure\WebApi.Modules.Ai.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\WebApi.Modules.Ai.UseCases\WebApi.Modules.Ai.UseCases.csproj" />
+  </ItemGroup>
+
+</Project>

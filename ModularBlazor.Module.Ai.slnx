@@ -10,6 +10,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/WebApi.Modules.Ai.UnitTests/WebApi.Modules.Ai.UnitTests.csproj" />
     <Project Path="tests/WebApi.Modules.Ai.IntegrationTests/WebApi.Modules.Ai.IntegrationTests.csproj" />
+    <Project Path="tests/WebApi.Modules.Ai.MigrationTests/WebApi.Modules.Ai.MigrationTests.csproj" />
   </Folder>
   <Folder Name="/eval/">
     <Project Path="eval/Ai.Eval/Ai.Eval.csproj" />
