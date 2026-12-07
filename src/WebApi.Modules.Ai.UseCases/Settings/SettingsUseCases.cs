@@ -20,10 +20,10 @@ public sealed record PolicyDto(string Capability, RoutingMode Mode, int? LocalPr
 /// <param name="LearnFromFeedback">Editors' decisions are recorded and a tenant's accepted pairs become few-shot examples.</param>
 /// <param name="TrainingConsent">What recorded feedback may be used for beyond few-shot examples (none, own adapter, contribute).</param>
 /// <param name="AllowedRegions">Regions external providers may process the tenant's data in; empty: no rule.</param>
-/// <param name="TrackBehavior">The studio's behavior events are recorded for users who have not opted out (A5; off by default).</param>
+/// <param name="TrackBehavior">The studio's behavior events are recorded for users who have not opted out (A5; on by default).</param>
 public sealed record SettingsDto(bool LocalOnly, long? MonthlyExternalTokenBudget, long ExternalTokensThisMonth, IReadOnlyList<PolicyDto> Policies,
     string? DefaultLocalModel, int Version, bool LearnFromFeedback = true, TrainingConsent TrainingConsent = TrainingConsent.None,
-    IReadOnlyList<string>? AllowedRegions = null, bool TrackBehavior = false);
+    IReadOnlyList<string>? AllowedRegions = null, bool TrackBehavior = true);
 
 public sealed record GetSettingsQuery : IQuery<Result<SettingsDto>>;
 
@@ -40,7 +40,7 @@ public sealed class GetSettingsHandler(IReadRepository<AiSettings> settings, IRe
 /// <summary>Save the tenant's settings. <paramref name="Version"/> is the version the caller read (0 for the first save).</summary>
 public sealed record UpdateSettingsCommand(int Version, bool LocalOnly, long? MonthlyExternalTokenBudget, IReadOnlyList<PolicyDto> Policies,
     bool LearnFromFeedback = true, TrainingConsent TrainingConsent = TrainingConsent.None, IReadOnlyList<string>? AllowedRegions = null,
-    bool TrackBehavior = false) : ICommand<Result<SettingsDto>>;
+    bool TrackBehavior = true) : ICommand<Result<SettingsDto>>;
 
 public sealed class UpdateSettingsHandler(IRepository<AiSettings> settings, IReadRepository<AiProvider> providers, IReadRepository<AiUsageRecord> usage,
     IAccessScopes access, Microsoft.Extensions.Options.IOptions<AiOptions> options, TimeProvider clock, IRepository<AiBehaviorEvent> behavior,

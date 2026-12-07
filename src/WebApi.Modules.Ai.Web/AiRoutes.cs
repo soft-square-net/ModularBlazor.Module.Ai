@@ -59,6 +59,8 @@ public sealed class AiRoutes : ICarterModule
         Behavior.SetPrivacy.Map(behavior);
         Behavior.ListMine.Map(behavior);
         Behavior.DeleteMine.Map(behavior);
+        Behavior.ListTeam.Map(behavior);
+        Behavior.ListTeamMember.Map(behavior);
 
         var training = app.MapGroup("/training").WithTags("Training").AddEndpointFilter<AiProblemsFilter>();
         Training.Status.Map(training);

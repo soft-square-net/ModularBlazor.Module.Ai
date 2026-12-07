@@ -78,7 +78,8 @@ public sealed class GetNextShortcutsHandler(IAccessScopes access, IDeskReader de
 
         var now = clock.GetUtcNow();
         IReadOnlyList<AiBehaviorEvent> recent = state.Active
-            ? await events.ListAsync(new BehaviorOfUserSpec(userId, now.AddDays(-options.Value.ShortcutRecentDays), now, 500), ct)
+            ? await events.ListAsync(new BehaviorOfUserSpec(userId,
+                BehaviorRetention.Since(now.AddDays(-options.Value.ShortcutRecentDays), now, options.Value.BehaviorRetentionDays), now, 500), ct)
             : [];
 
         var mayEscalate = await access.HasPermissionAsync(AiPermissions.Escalate, ct);

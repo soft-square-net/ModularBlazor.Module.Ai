@@ -19,7 +19,7 @@ src/WebApi.Modules.Ai.Infrastructure/   AiDbContext and migrations (4 engines), 
 src/WebApi.Modules.Ai.Web/              entry assembly: IRuntimeModule, the route table, one REPR endpoint class per route
 src/openapi/ai.json                     the module's OpenAPI document, exported from Web
 src/WebApi.Modules.Ai.Client/           typed API client generated from that document (a hidden client module)
-src/Module.Ai/                          Blazor client module: the AI settings (/ai), privacy (/ai/privacy) and training (/ai/training) pages and the studio's Assistant panel
+src/Module.Ai/                          Blazor client module: the AI settings (/ai), privacy (/ai/privacy), team (/ai/team) and training (/ai/training) pages and the studio's Assistant panel
 tests/      UnitTests (Core, UseCases), IntegrationTests (EF on SQLite, gate, job store, module unload) and MigrationTests (every migration
             and the A6 training flow on real PostgreSQL, SQL Server, MySQL and Oracle in Docker)
 eval/       the evals: SEO (32 Arabic and 32 English posts with reference values) and page formats (the starter post kinds), and the tool that scores a model (eval/README.md)
@@ -37,7 +37,8 @@ The module's id, route prefix and database schema are `ai`.
 | `ai.configure` | the tenant's providers, keys, policies, budget and usage; making and deleting training datasets, promoting an adapter, its rollout and rollback (A6) |
 | `ai.escalate` | the **Deep review** action, and the automatic retry on an external provider when the local answer fails validation (A4); without it nothing is ever sent outside |
 | `ai.train` | the training tool's account (A6): the training status, datasets (manifest and pairs), registering adapters and reporting eval results; it cannot make an adapter serve |
-| `ai.behavior.read` | reserved, unused: behavior data is never readable by anyone but the person it is about (decided for A5), so no route needs it |
+| `ai.behavior.team` | the manager view of studio behavior (A5): granted on `unit:{id}` (usually through an Organization position such as Manager), it covers the current members of that unit and of every unit below it; on `tenant`, everyone |
+| `ai.behavior.read` | reserved, unused (the manager view uses `ai.behavior.team`) |
 
 ## API (under `/api/ai`)
 
@@ -71,7 +72,9 @@ The module's id, route prefix and database schema are `ai`.
 | `DELETE /feedback` | `ai.configure` | removes every record the tenant's feedback has kept; returns the count |
 | `POST /behavior` `{ events: [{ type, subject? }] }` | `ai.use` | `{ recorded, reason }`: stores studio events of the caller only while the tenant has tracking on and the caller has not opted out (`reason`: `tenant-off`, `opted-out`); 400 for a type or token outside the closed lists |
 | `GET /behavior/privacy`, `PUT /behavior/privacy` `{ optedOut }` | signed in | the caller's tracking state (tenant switch, own opt-out, retention, how many events are stored); opting out deletes the caller's events at once |
-| `GET /behavior/mine?take=`, `DELETE /behavior/mine` | signed in | the caller's own stored events, and deleting them; nobody else's, whatever the caller's rights |
+| `GET /behavior/mine?take=`, `DELETE /behavior/mine` | signed in | the caller's own stored events, and deleting them |
+| `GET /behavior/team` | `ai.behavior.team` | `[{ userId, displayName, units, storedEvents, lastEventAt }]`: the people the caller manages (below), without the caller; 403 when the grant names no unit |
+| `GET /behavior/team/{userId}/events?take=` | `ai.behavior.team` | one team member's stored events; 403 when the person is not in the caller's team now |
 | `GET /shortcuts/next?postKind=&view=` | `ai.use` | `{ chips: [{ id, capability, reason }], roleKey, personalized }`: the actions to offer next (below) |
 | `GET /training/status` | `ai.train` or `ai.configure` | the off-hours window and whether it is open, the tenant's consent, per capability the eligible pairs, the minimum, the datasets and the active adapter (A6) |
 | `POST /training/datasets`, `DELETE /training/datasets/{id}` | `ai.configure` | export the next immutable dataset version (403 without consent, 409 under `MinPairs`); delete one no serving or candidate adapter uses |
@@ -396,19 +399,34 @@ ordered for the person's desk. Choosing a chip runs the same action as its butto
 - Types are a closed list: `view-switched` (with the view), `selection-changed` (no detail: which part is never recorded),
   `shortcut-used` (with the chip's id), and the reserved `saved` and `published`. No text, title, id or content is stored: the
   row holds the type, one token from a closed list, the post kind, the user and the time. Anything else is refused (400).
-- **Off by default.** The tenant switches tracking on (*Settings*, `trackBehavior`); each person can then opt out on
-  `/ai/privacy`, which also lists exactly what is stored about them and deletes it. Opting out, or the tenant turning tracking
-  off, deletes the stored events at once. With tracking off for a user the panel sends nothing, and the server stores nothing.
-- **Kept `Ai:BehaviorRetentionDays` (365)**, then purged on the way. Read back only for the user who made them; there is no
-  manager view, report or export.
+- **On by default.** A tenant that never saved its AI settings records; the tenant can switch tracking off (*Settings*,
+  `trackBehavior`), and each person can opt out on `/ai/privacy`, which also lists exactly what is stored about them and deletes
+  it. Opting out, or the tenant turning tracking off, deletes the stored events at once. With tracking off for a user the panel
+  sends nothing, and the server stores nothing. A tenant that saved its settings before this default changed keeps the value it
+  saved (off, unless an admin turned it on): only the default changed, no stored setting was rewritten.
+- **Kept `Ai:BehaviorRetentionDays` (90)**, counted from each event's time, so a shorter setting also applies to events already
+  stored. Expired events are no longer read, are purged on every recording, and the **purge job** (a hosted service) deletes
+  them in every tenant every `Ai:BehaviorPurgeIntervalMinutes` (360), so they expire even where nobody records any more.
+- **Who sees them.** The person themself (`/ai/privacy`), and their **managers** (`/ai/team`): whoever holds `ai.behavior.team`
+  on a unit sees the current members of that unit and of every unit below it (a Department's manager sees its Sections); a
+  tenant-wide grant sees everyone. The server works the team out on every call: the scopes of the caller's grants, then
+  Organization's local read API as the caller (`GET /api/organization/local/units` and `/units/{id}/members`, which needs
+  `org.read` on the unit; the Manager position has it). Ended or future memberships do not count; a unit whose members the
+  caller may not read adds nobody; without Organization the team view answers 503, never "everyone". The caller is left out
+  (their own events are on `/ai/privacy`). A manager sees a member's events as the member does. No report or export.
+  **To give managers the view**, add `ai.behavior.team` to the Manager position of the tenant's org (Organization's positions;
+  existing orgs' positions are not changed by this module).
 - **Where events come from.** The studio's handle (`IStudioHandle`) raises one `Changed` event; the panel compares the view and
   the selection to the last ones and reports a change. The studio has no saved or published event yet, so those two types exist
   but nothing sends them (see below), and events are seen only while the Assistant panel is open.
 
 **Migration.** `BehaviorEvents` (all four engines): `behavior_events`, `behavior_preferences` and the `TrackBehavior` setting.
 
-**Tests.** No event is stored while the tenant has tracking off (the default) or the user opted out; opting out and turning
-tracking off delete what was stored; events expire and are purged; an event that could carry text is refused and the stored shape
+**Tests.** Tracking is on for a tenant that never saved settings, and a saved "off" stays off; no event is stored while the
+tenant has tracking off or the user opted out; opting out and turning tracking off delete what was stored; events expire and
+are purged, also those stored under a longer retention, and the purge touches only its tenant; a manager sees the members of
+their units and sub-units (not a sibling or parent unit, not ended or future memberships), reads a member's events, and is
+refused for anyone else, without a unit grant, or past the retention; an event that could carry text is refused and the stored shape
 has no free-text field; a user reads and deletes only their own events; the chips differ for a sub-editor, a layout designer and a
 reporter, and without a desk they are the defaults; recent use counts only for the person themself and only while tracking is
 active; the module still unloads.
@@ -517,7 +535,8 @@ level, an external route is never switched; the module still unloads.
 | `Ai:GroundingPassageChars` | `400` | characters of each passage |
 | `Ai:KeywordVotePosts` | `5` | similar published posts that vote on keyword suggestions (0 to 10; 0: no votes) |
 | `Ai:FeedbackRetentionDays` | `365` | how long a feedback record is kept (purged on the way); the tenant can also delete them all |
-| `Ai:BehaviorRetentionDays` | `365` | how long a behavior event is kept (purged on the way; 0: until deleted) |
+| `Ai:BehaviorRetentionDays` | `90` | how long a behavior event is kept, from its time (purged on the way and by the purge job; 0: until deleted) |
+| `Ai:BehaviorPurgeIntervalMinutes` | `360` | how often the purge job removes every tenant's expired behavior events |
 | `Ai:BehaviorBatchSize` | `20` | the most events one `POST /behavior` carries |
 | `Ai:ShortcutCount` / `ShortcutRecentDays` | `4` / `30` | chips shown, and how far back a person's own use counts |
 | `Ai:Training:Capabilities` | `["seo"]` | the capabilities that can be exported and tuned (A6) |
@@ -663,7 +682,7 @@ http://localhost:5080/scalar. Data stays in the Docker volumes `ai-playground-da
 - **Azure OpenAI.** `openai` and `openai-compatible` are served (below); Azure's own URL and key scheme is not.
 - **Saved and published events.** `IStudioHandle` has no event for them (only `Changed`), so nothing sends those two behavior
   types yet. They need a studio event contract in the platform, proposed separately.
-- **Manager or aggregate views of behavior**, and any use of behavior outside a person's own chips. Not built, by decision.
+- **Aggregate behavior reports and exports**, and any use of behavior beyond a person's own chips and their managers' team view.
 - **A training run.** The tool (`training/`, below) is written but has never trained: no run on any GPU yet.
 - **Automatic withdrawal reports.** A shared adapter's other contributors learn of a withdrawal only when the operator runs
   `sync-shared`; the module does not push it across tenants by itself.

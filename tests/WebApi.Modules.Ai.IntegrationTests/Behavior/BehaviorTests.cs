@@ -20,9 +20,9 @@ using soft.square.net.WebApi.Modules.Ai.UseCases.Shortcuts;
 namespace soft.square.net.WebApi.Modules.Ai.IntegrationTests.Behavior;
 
 /// <summary>
-/// Behavior events and shortcut chips on real EF (SQLite): nothing is stored while tracking is off (the tenant's default, or a
-/// user's opt-out), events carry no text, expired ones are purged, a user reads and deletes only their own, and the chips adapt to
-/// the desk's role.
+/// Behavior events and shortcut chips on real EF (SQLite): tracking is on by default, nothing is stored while it is off (the tenant's
+/// saved choice, or a user's opt-out), events carry no text, expired ones are purged (90 days by default, also for events stored
+/// under a longer setting), a user reads and deletes only their own, and the chips adapt to the desk's role.
 /// </summary>
 public sealed class BehaviorTests : IDisposable
 {
@@ -82,17 +82,51 @@ public sealed class BehaviorTests : IDisposable
     private static BehaviorEventInput View(string view) => new(BehaviorEventTypes.ViewSwitched, view, "post.news");
 
     [Fact]
-    public async Task Nothing_is_stored_while_the_tenant_has_tracking_off_which_is_the_default()
+    public async Task Tracking_is_on_by_default_for_a_tenant_that_never_saved_settings()
     {
-        // No settings row at all: the default is off.
-        var none = await Record("acme", "u1", View("mobile"), new BehaviorEventInput(BehaviorEventTypes.SelectionChanged));
-        none.ShouldBe(new BehaviorRecorded(0, "tenant-off"));
-        (await All("acme")).ShouldBeEmpty();
+        // No settings row at all: the default is on.
+        var recorded = await Record("acme", "u1", View("mobile"), new BehaviorEventInput(BehaviorEventTypes.SelectionChanged));
+        recorded.ShouldBe(new BehaviorRecorded(2, null));
+        (await All("acme")).Count.ShouldBe(2);
+        AiSettings.Default().TrackBehavior.ShouldBeTrue();
 
-        // A saved settings row that leaves tracking off.
+        await using var context = _db.For("acme");
+        var privacy = await new GetBehaviorPrivacyHandler(Who("u1"), new EfRepository<AiSettings>(context), new EfRepository<AiBehaviorPreference>(context),
+            new EfRepository<AiBehaviorEvent>(context), Options.Create(_options)).Handle(new GetBehaviorPrivacyQuery(), default);
+        privacy.Value.TenantTracking.ShouldBeTrue();
+        privacy.Value.Active.ShouldBeTrue();
+        privacy.Value.RetentionDays.ShouldBe(90);
+    }
+
+    [Fact]
+    public async Task Nothing_is_stored_while_the_tenant_has_tracking_off()
+    {
         await Tracking("beta", on: false);
         (await Record("beta", "u1", View("mobile"))).Reason.ShouldBe("tenant-off");
         (await All("beta")).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_tenant_that_saved_tracking_off_keeps_it_off_and_one_that_never_saved_reads_on()
+    {
+        await Tracking("beta", on: false);
+
+        await using (var context = _db.For("beta"))
+        {
+            var read = await new GetSettingsHandler(new EfRepository<AiSettings>(context), new EfRepository<AiUsageRecord>(context), Options.Create(_options), _clock)
+                .Handle(new GetSettingsQuery(), default);
+            read.Value.TrackBehavior.ShouldBeFalse(); // the stored choice is kept
+        }
+
+        await using (var context = _db.For("fresh"))
+        {
+            var read = await new GetSettingsHandler(new EfRepository<AiSettings>(context), new EfRepository<AiUsageRecord>(context), Options.Create(_options), _clock)
+                .Handle(new GetSettingsQuery(), default);
+            read.Value.TrackBehavior.ShouldBeTrue();
+        }
+
+        // A save that does not name tracking (an older client) leaves it on, not off.
+        new UpdateSettingsCommand(0, true, null, []).TrackBehavior.ShouldBeTrue();
     }
 
     [Fact]
@@ -158,11 +192,60 @@ public sealed class BehaviorTests : IDisposable
     }
 
     [Fact]
-    public async Task The_default_retention_is_a_year_and_zero_keeps_events_until_deleted()
+    public async Task A_shorter_retention_also_applies_to_events_stored_under_a_longer_one()
     {
-        new AiOptions().BehaviorRetentionDays.ShouldBe(365);
-        _options.BehaviorRetentionDays = 0;
+        _options.BehaviorRetentionDays = 365;
         await Tracking("acme", on: true);
+        await Record("acme", "u1", View("amp"));
+        (await All("acme")).ShouldHaveSingleItem().ExpiresAt.ShouldBe(Start.AddDays(365));
+
+        // The operator moves to 90 days; 91 days later the event is no longer read, and the purge job removes it.
+        _options.BehaviorRetentionDays = 90;
+        _clock.Now = Start.AddDays(91);
+        await using (var context = _db.For("acme"))
+        {
+            var mine = await new ListMyBehaviorHandler(Who("u1"), new EfRepository<AiBehaviorEvent>(context), Options.Create(_options), _clock)
+                .Handle(new ListMyBehaviorQuery(), default);
+            mine.Value.ShouldBeEmpty();
+
+            var purged = await new PurgeBehaviorHandler(new EfRepository<AiBehaviorEvent>(context), Options.Create(_options), _clock)
+                .Handle(new PurgeBehaviorCommand(), default);
+            purged.Value.ShouldBe(1);
+        }
+
+        (await All("acme")).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task The_purge_keeps_events_inside_the_retention_and_touches_only_its_tenant()
+    {
+        await Tracking("acme", on: true);
+        await Tracking("beta", on: true);
+        await Record("acme", "u1", View("amp"));
+        await Record("beta", "u1", View("amp"));
+        _clock.Now = Start.AddDays(10);
+        await Record("acme", "u1", View("mobile"));
+
+        _clock.Now = Start.AddDays(95); // the first acme event is 95 days old, the second 85
+        await using (var context = _db.For("acme"))
+            (await new PurgeBehaviorHandler(new EfRepository<AiBehaviorEvent>(context), Options.Create(_options), _clock)
+                .Handle(new PurgeBehaviorCommand(), default)).Value.ShouldBe(1);
+
+        (await All("acme")).ShouldHaveSingleItem().Subject.ShouldBe("mobile");
+        (await All("beta")).ShouldHaveSingleItem(); // another tenant's purge runs in its own scope
+    }
+
+    [Fact]
+    public async Task The_default_retention_is_90_days_and_zero_keeps_events_until_deleted()
+    {
+        new AiOptions().BehaviorRetentionDays.ShouldBe(90);
+        await Tracking("acme", on: true);
+        await Record("acme", "u1", View("tablet"));
+        (await All("acme")).ShouldHaveSingleItem().ExpiresAt.ShouldBe(Start.AddDays(90));
+        await using (var context = _db.For("acme"))
+            await new EfRepository<AiBehaviorEvent>(context).DeleteRangeAsync(new ExpiredBehaviorSpec(null));
+
+        _options.BehaviorRetentionDays = 0;
         await Record("acme", "u1", View("amp"));
         (await All("acme")).ShouldHaveSingleItem().ExpiresAt.ShouldBeNull();
     }
@@ -204,7 +287,7 @@ public sealed class BehaviorTests : IDisposable
         await Record("acme", "u2", View("mobile"), View("tablet"));
 
         await using var context = _db.For("acme");
-        var list = await new ListMyBehaviorHandler(Who("u2"), new EfRepository<AiBehaviorEvent>(context), _clock).Handle(new ListMyBehaviorQuery(), default);
+        var list = await new ListMyBehaviorHandler(Who("u2"), new EfRepository<AiBehaviorEvent>(context), Options.Create(_options), _clock).Handle(new ListMyBehaviorQuery(), default);
         list.Value.Select(e => e.Subject).Order().ShouldBe(["mobile", "tablet"]);
 
         var deleted = await new DeleteMyBehaviorHandler(Who("u2"), new EfRepository<AiBehaviorEvent>(context)).Handle(new DeleteMyBehaviorCommand(), default);

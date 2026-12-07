@@ -1,0 +1,98 @@
+@page "/ai/team"
+@inherits AiPageBase
+
+@*
+  The manager's view of their team's studio behavior (A5): the people they manage (current members of the units where they
+  hold ai.behavior.team, and of the units below them, as Organization has them) with how many actions are stored about each,
+  and one person's actions on request. The server decides who is in the team on every call; this page only shows its answer
+  (403: no team grant, or not in the team).
+*@
+
+<PageHeader Title="@L["Team activity"]" />
+
+<div class="mud-container ai-page">
+  <p class="ai-small ai-muted">
+    @L["The studio actions of the people you manage: the members of the units where you hold ai.behavior.team, and of the units below them. Only the kind of action is kept, never text or content; people who opted out have nothing stored."]
+  </p>
+
+  @if (Error is not null)
+  {
+    <p class="mud-typography mud-typography-body2 ai-error" role="alert">@Error</p>
+  }
+
+  @if (_team is not null)
+  {
+    <section class="mud-paper mud-elevation-1 ai-card" aria-labelledby="ai-team-list">
+      <h2 id="ai-team-list" class="mud-typography mud-typography-h6">@L["Team activity"]</h2>
+      @if (_team.Count == 0)
+      {
+        <p class="ai-small ai-muted">@L["Nobody in your team."]</p>
+      }
+      else
+      {
+        <div class="ai-table-wrap">
+          <table class="ai-table">
+            <thead><tr><th>@L["Person"]</th><th>@L["Units"]</th><th>@L["Stored"]</th><th>@L["Last action"]</th><th></th></tr></thead>
+            <tbody>
+              @foreach (var person in _team)
+              {
+                <tr>
+                  <td>@(person.DisplayName ?? person.UserId)</td>
+                  <td>@string.Join(", ", person.Units ?? [])</td>
+                  <td>@person.StoredEvents</td>
+                  <td>@(person.LastEventAt?.LocalDateTime.ToString("g"))</td>
+                  <td>
+                    <button type="button" class="mud-button-root mud-button-text mud-button-small" disabled="@(Busy || person.StoredEvents == 0)"
+                            @onclick="() => ShowAsync(person)">@L["Show"]</button>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </section>
+  }
+
+  @if (_selected is not null)
+  {
+    <section class="mud-paper mud-elevation-1 ai-card" aria-labelledby="ai-team-person">
+      <h2 id="ai-team-person" class="mud-typography mud-typography-h6">@L["Actions of {0}", _selected.DisplayName ?? _selected.UserId]</h2>
+      @if (_events.Count == 0)
+      {
+        <p class="ai-small ai-muted">@L["Nothing is stored."]</p>
+      }
+      else
+      {
+        <div class="ai-table-wrap">
+          <table class="ai-table">
+            <thead><tr><th>@L["When"]</th><th>@L["Action"]</th><th>@L["Detail"]</th></tr></thead>
+            <tbody>
+              @foreach (var e in _events)
+              {
+                <tr><td>@e.OccurredAt.LocalDateTime.ToString("g")</td><td>@e.Type</td><td>@e.Subject</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </section>
+  }
+</div>
+
+@code {
+  private List<TeamMemberBehavior>? _team;
+  private TeamMemberBehavior? _selected;
+  private List<BehaviorEventView> _events = [];
+
+  protected override async Task OnAfterRenderAsync(bool firstRender)
+  {
+    if (firstRender) await RunAsync(async () => _team = [.. await Api.ListTeamBehaviorAsync()], toast: false);
+  }
+
+  private Task ShowAsync(TeamMemberBehavior person) => RunAsync(async () =>
+  {
+    _events = [.. await Api.ListTeamMemberBehaviorAsync(person.UserId, 100)];
+    _selected = person;
+  });
+}

@@ -79,11 +79,11 @@
 
         <label class="ai-check">
           <input type="checkbox" @bind="_track" />
-          <span>@L["Track studio behavior to adapt each person's shortcut chips (off by default)"]</span>
+          <span>@L["Track studio behavior to adapt each person's shortcut chips and show managers their team's (on by default)"]</span>
         </label>
         <div class="mud-input-helper-text">
-          @L["Records only the kind of action (a view switched, a part selected, a chip used), never text or content, for each person who has not opted out. Only that person can see it; it is kept for {0} days. Turning this off deletes what was recorded.", 365]
-          <a href="ai/privacy">@L["Privacy"]</a>
+          @L["Records only the kind of action (a view switched, a part selected, a chip used), never text or content, for each person who has not opted out. That person sees it, and so do the managers of their units (ai.behavior.team, given through a position such as Manager); it is kept for {0} days. Turning this off deletes what was recorded.", 90]
+          <a href="ai/privacy">@L["Privacy"]</a> · <a href="ai/team">@L["Team activity"]</a>
         </div>
 
         <div class="ai-table-wrap">
@@ -359,7 +359,7 @@
   private bool _localOnly = true;
   private long? _budget;
   private bool _learn = true;
-  private bool _track;
+  private bool _track = true;
   private int _consent;
   private string? _regions;
   private List<PolicyRow> _policies = [];
@@ -392,7 +392,7 @@
     _localOnly = settings.LocalOnly;
     _budget = settings.MonthlyExternalTokenBudget;
     _learn = settings.LearnFromFeedback ?? true;
-    _track = settings.TrackBehavior ?? false;
+    _track = settings.TrackBehavior ?? true;
     _consent = settings.TrainingConsent ?? 0;
     _regions = settings.AllowedRegions is { Count: > 0 } regions ? string.Join(", ", regions) : null;
     _policies = [.. CapabilityKeys.Select(key => settings.Policies.FirstOrDefault(p => p.Capability == key) is { } p

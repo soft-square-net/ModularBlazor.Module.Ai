@@ -39,8 +39,15 @@ public sealed class AiOptions
     /// <summary>How long recorded feedback is kept, in days (A4); older records are purged. 0: until the tenant deletes them.</summary>
     public int FeedbackRetentionDays { get; set; } = 365;
 
-    /// <summary>How long recorded behavior events are kept, in days (A5); older ones are purged. 0: until the user or the tenant deletes them.</summary>
-    public int BehaviorRetentionDays { get; set; } = 365;
+    /// <summary>
+    /// How long recorded behavior events are kept, in days (A5): older ones are no longer read and are purged (on the way, and by
+    /// the module's purge job). Counted from each event's time, so a shorter value applies to events already stored. 0: until the
+    /// user or the tenant deletes them.
+    /// </summary>
+    public int BehaviorRetentionDays { get; set; } = 90;
+
+    /// <summary>How often the purge job removes expired behavior events of every tenant, in minutes (default 6 hours).</summary>
+    public int BehaviorPurgeIntervalMinutes { get; set; } = 360;
 
     /// <summary>The most behavior events one request may carry.</summary>
     public int BehaviorBatchSize { get; set; } = 20;

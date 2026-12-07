@@ -786,6 +786,73 @@
         }
       }
     },
+    "/api/ai/behavior/team": {
+      "get": {
+        "tags": [
+          "Behavior"
+        ],
+        "summary": "The people the caller manages and how much behavior is stored about each.",
+        "operationId": "Ai_ListTeamBehavior",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TeamMemberBehavior"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/behavior/team/{userId}/events": {
+      "get": {
+        "tags": [
+          "Behavior"
+        ],
+        "summary": "One team member's stored behavior events (only for a person in the caller's team).",
+        "operationId": "Ai_ListTeamMemberBehavior",
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "take",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BehaviorEventView"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/ai/training/status": {
       "get": {
         "tags": [
@@ -3789,7 +3856,7 @@
           },
           "trackBehavior": {
             "type": "boolean",
-            "default": false
+            "default": true
           }
         }
       },
@@ -3852,7 +3919,7 @@
           },
           "trackBehavior": {
             "type": "boolean",
-            "default": false
+            "default": true
           }
         }
       },
@@ -4010,6 +4077,44 @@
                 "$ref": "#/components/schemas/AnalysisPatch"
               }
             ]
+          }
+        }
+      },
+      "TeamMemberBehavior": {
+        "required": [
+          "userId",
+          "displayName",
+          "units",
+          "storedEvents",
+          "lastEventAt"
+        ],
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "units": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "storedEvents": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lastEventAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },
