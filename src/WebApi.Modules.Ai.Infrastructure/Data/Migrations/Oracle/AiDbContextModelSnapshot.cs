@@ -166,6 +166,9 @@ namespace soft.square.net.WebApi.Modules.Ai.Infrastructure.Data.Migrations.Oracl
                         .HasMaxLength(32)
                         .HasColumnType("NVARCHAR2(32)");
 
+                    b.Property<int?>("PostId")
+                        .HasColumnType("NUMBER(10)");
+
                     b.Property<string>("PostKind")
                         .HasMaxLength(128)
                         .HasColumnType("NVARCHAR2(128)");

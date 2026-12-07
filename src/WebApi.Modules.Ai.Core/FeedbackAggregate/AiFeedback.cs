@@ -57,6 +57,12 @@ public sealed class AiFeedback : AggregateRoot<long>, ITenantOwned
     /// <summary>The kind of post (its root field key), when the suggestion was for one.</summary>
     public string? PostKind { get; private set; }
 
+    /// <summary>
+    /// The post the suggestion was for, when it was for one. A dataset export reads the post's whole text again by this id, and uses it
+    /// only while its hash is still <see cref="InputHash"/> (the text the model saw); the text itself is never stored here.
+    /// </summary>
+    public int? PostId { get; private set; }
+
     public string Culture { get; private set; } = "";
 
     /// <summary>SHA-256 (hex) of the whole input the model saw, to find repeats without keeping the text.</summary>
@@ -89,7 +95,7 @@ public sealed class AiFeedback : AggregateRoot<long>, ITenantOwned
 
     public static AiFeedback Capture(string jobId, string patchId, string userId, string capability, string target, string? postKind,
         string culture, string inputHash, string inputSummary, string draft, string? final, string disposition, string servedBy,
-        bool external, TrainingConsent consent, DateTimeOffset now, int retentionDays)
+        bool external, TrainingConsent consent, DateTimeOffset now, int retentionDays, int? postId = null)
     {
         if (!FeedbackDispositions.IsKnown(disposition)) throw new DomainException($"Unknown disposition '{disposition}'.");
         if (disposition == FeedbackDispositions.Rejected ? final is not null : final is null)
@@ -100,7 +106,7 @@ public sealed class AiFeedback : AggregateRoot<long>, ITenantOwned
         {
             JobId = Cut(jobId, IdLength), PatchId = Cut(patchId, IdLength), UserId = Cut(userId, UserIdLength),
             Capability = Cut(capability, CapabilityPolicy.CapabilityMaxLength), Target = Cut(target, CapabilityPolicy.CapabilityMaxLength),
-            PostKind = postKind is null ? null : Cut(postKind, KindLength), Culture = Cut(culture, CultureLength),
+            PostKind = postKind is null ? null : Cut(postKind, KindLength), PostId = postId, Culture = Cut(culture, CultureLength),
             InputHash = Cut(inputHash, HashLength), InputSummary = Cut(inputSummary, InputMaxLength),
             Draft = draft, Final = final, Disposition = disposition, ServedBy = Cut(servedBy, ServedByLength), External = external,
             ConsentAtCapture = consent, CapturedAt = now, ExpiresAt = retentionDays > 0 ? now.AddDays(retentionDays) : null

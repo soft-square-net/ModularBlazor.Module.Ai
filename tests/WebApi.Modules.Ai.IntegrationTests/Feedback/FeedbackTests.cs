@@ -73,7 +73,7 @@ public sealed class FeedbackTests : IDisposable
         var patch = new SuggestionPatch(patchId, PatchTargets.Values, 5, 3, Values: new ValuesPatch("seo", null, "post.news", 2, culture, set, set));
         job.Complete(new AiJobResult([patch], [], route.ServedBy, null, External: external)
         {
-            Context = new FeedbackContext("post.news", culture, input, FeedbackShape.Hash(input))
+            Context = new FeedbackContext("post.news", culture, input, FeedbackShape.Hash(input), PostId: 5)
         }, _clock.Now);
         _jobs.Add(job);
         return job;
@@ -113,6 +113,7 @@ public sealed class FeedbackTests : IDisposable
         saved.Culture.ShouldBe("en");
         saved.InputSummary.ShouldBe("Floods hit the coast");
         saved.InputHash.Length.ShouldBe(64);
+        saved.PostId.ShouldBe(5); // the post, so an export can read its whole text again (the text itself is not kept)
         saved.ServedBy.ShouldBe("ollama:qwen3:8b");
         saved.External.ShouldBeFalse();
         saved.Final.ShouldBe(saved.Draft);

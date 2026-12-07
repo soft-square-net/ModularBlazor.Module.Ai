@@ -429,8 +429,14 @@ changed to one.
 one can change). Filters: cultures, post kind, dates, dispositions (accepted and edited by default), external drafts (out by
 default). Left out and counted in the manifest: expired, no consent, external, rejected, filtered, **sensitive** (a record whose
 text the redaction rules would touch: an e-mail, a number, a key, a token, so it is dropped whole), duplicates (the same input:
-the newest wins) and over the limit. A line holds the culture, the post kind, the input summary, the kept values, the draft when
-it was edited and the disposition: no user, job, tenant or time. The manifest carries the SHA-256 of the pairs. Fewer pairs than
+the newest wins), over the limit, and **post gone** (the post was deleted, or the exporting admin may not read it).
+A line holds the culture, the post kind, the input summary, the kept values, the draft when it was edited and the disposition:
+no user, job, post, tenant or time. **The whole text** (format `modularblazor.ai.dataset/2`): each record keeps the post's id
+(not its text), and the export reads the post again from Content as the exporting admin. While its title and texts still hash
+to what the model saw, the line also carries `title` and `texts`, cleaned and cut exactly as the SEO prompt cuts them
+(`Ai:MaxContextChars`). A post changed since, an older record without a post id, whole text the redaction rules would touch,
+and pairs past `Ai:Training:MaxDatasetChars` keep the summary; the manifest counts each (`inputs`). Content unreachable: 503,
+nothing is exported. The manifest carries the SHA-256 of the pairs. Fewer pairs than
 `Ai:Training:MinPairs` (2,000) save nothing. Older versions beyond `Ai:Training:KeepDatasetVersions` are deleted unless an
 adapter uses them.
 
@@ -498,6 +504,7 @@ level, an external route is never switched; the module still unloads.
 | `Ai:ShortcutCount` / `ShortcutRecentDays` | `4` / `30` | chips shown, and how far back a person's own use counts |
 | `Ai:Training:Capabilities` | `["seo"]` | the capabilities that can be exported and tuned (A6) |
 | `Ai:Training:MinPairs` / `MaxPairs` | `2000` / `20000` | the fewest and most pairs in a dataset |
+| `Ai:Training:MaxDatasetChars` | `32000000` | the most text one dataset holds; past it the remaining pairs keep their summary (0: no limit) |
 | `Ai:Training:KeepDatasetVersions` | `3` | dataset versions kept per capability (older ones no adapter uses are deleted; 0: all) |
 | `Ai:Training:Window` | `01:00-05:00` | the off-hours window (UTC) the trainer may use the serving GPU in; empty: never |
 | `Ai:Training:InitialRolloutPercent` | `10` | the share of users a promoted adapter serves first (10, 50 or 100) |
@@ -640,7 +647,8 @@ http://localhost:5080/scalar. Data stays in the Docker volumes `ai-playground-da
 - **Manager or aggregate views of behavior**, and any use of behavior outside a person's own chips. Not built, by decision.
 - **A training run.** The tool (`training/`, below) is written but has never trained: no run on any GPU yet.
 - **A shared (`contribute`) adapter.** Contribute datasets are exported per tenant; nothing serves a cross-tenant adapter yet.
-- **Fuller training inputs.** A pair carries the 600-character input summary A4 keeps, not the whole post.
+- **The post's values before the suggestion.** A pair's prompt shows no current values (`{}`): what the post had before the
+  editor applied the suggestion is not kept, and the post read again already holds the applied values.
 - **Search S2 grounding** needs a Search that has `similar-text`; an older Search is served by the S1 stand-in.
 - **Votes need tagged posts.** A tenant with few published posts that carry Keyword values gets few or no votes (the
   answer is then the model's alone).

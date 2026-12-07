@@ -22,12 +22,15 @@ The trainer can prepare a candidate and report its scores; only the tenant's adm
    Module.Ai does not pause serving: the trainer (or the operator) stops the Ollama serving and starts it again afterwards.
 2. **Dataset.** The admin makes one: `POST /training/datasets { capability, level?, cultures?, postKind?, from?, to?, dispositions?, includeExternal? }`
    (201 with `id`, `version`, `recordCount`, `contentHash`). The trainer lists them and reads:
-   - `GET /training/datasets/{id}/manifest` (JSON): `format` (`modularblazor.ai.dataset/1`), `capability`, `version`, `consentLevel`,
+   - `GET /training/datasets/{id}/manifest` (JSON): `format` (`modularblazor.ai.dataset/2`), `capability`, `version`, `consentLevel`,
      `filters`, `records`, `perCulture`, `perDisposition`, `excluded` (`expired`, `noConsent`, `external`, `disposition`, `filtered`,
-     `sensitive`, `duplicate`, `overLimit`), the shape of a `line`, and `contentHash`;
+     `sensitive`, `duplicate`, `overLimit`, `postGone`), `inputs` (`fullText`, `changed`, `noPost`, `sensitiveText`, `overBudget`),
+     the shape of a `line`, and `contentHash`;
    - `GET /training/datasets/{id}/data` (`application/x-ndjson`): one pair per line,
-     `{ "culture", "postKind"?, "input", "output", "draft"?, "disposition" }`. `input` is the title and the start of the text (at
-     most 600 characters, what A4 keeps), `output` the values the editor kept (for SEO the `seo` group's values as JSON), `draft`
+     `{ "culture", "postKind"?, "input", "title"?, "texts"?, "output", "draft"?, "disposition" }`. `input` is the title and the start
+     of the text (at most 600 characters, what A4 keeps). `title` and `texts` are the post's whole title and texts, cleaned and cut
+     as the SEO prompt cuts them, present only when the post read again at export still hashes to what the model saw; train with
+     them when present, else with `input` (format 1 has only `input`). `output` the values the editor kept (for SEO the `seo` group's values as JSON), `draft`
      what the assistant proposed, only when the editor changed it. No user, job, tenant or time.
    The trainer checks `SHA-256(data) == contentHash` and refuses a mismatch. The prompt it trains with must be the one the module
    uses for the capability (see `SeoCapability`): the pairs carry the inputs and the answers, not the prompt.

@@ -682,8 +682,9 @@ namespace soft.square.net.WebApi.Modules.Ai.Web.Training
                 .WithName("Ai_CreateDataset")
                 .WithSummary("Export the tenant's feedback as a new, immutable dataset version.");
 
-        private static async Task<Results<Created<DatasetSummary>, ProblemHttpResult>> HandleAsync(CreateDatasetRequest request, ISender sender, CancellationToken ct) =>
-            (await sender.Send(new CreateDatasetCommand(request), ct)).ToCreatedResult(d => $"datasets/{d.Id}");
+        private static async Task<Results<Created<DatasetSummary>, ProblemHttpResult>> HandleAsync(CreateDatasetRequest request, HttpContext context,
+            ITenantContext tenant, ISender sender, CancellationToken ct) =>
+            (await sender.Send(new CreateDatasetCommand(request, Caller.From(context, tenant)), ct)).ToCreatedResult(d => $"datasets/{d.Id}");
     }
 
     public sealed class ListDatasets : IEndpoint

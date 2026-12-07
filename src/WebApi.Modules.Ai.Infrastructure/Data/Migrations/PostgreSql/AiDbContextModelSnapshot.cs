@@ -167,6 +167,9 @@ namespace soft.square.net.WebApi.Modules.Ai.Infrastructure.Data.Migrations.Postg
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
 
+                    b.Property<int?>("PostId")
+                        .HasColumnType("integer");
+
                     b.Property<string>("PostKind")
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)");

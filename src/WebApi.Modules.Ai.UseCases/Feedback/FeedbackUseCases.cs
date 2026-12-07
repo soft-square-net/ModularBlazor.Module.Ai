@@ -49,6 +49,9 @@ public static class FeedbackShape
     };
 
     public static string Hash(string input) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(input)));
+
+    /// <summary>The hash of a post's whole input (its title and texts) as the SEO capability saw it; the export compares it again.</summary>
+    public static string InputHash(Seo.PostForAi post) => Hash(post.Title + Environment.NewLine + string.Join(Environment.NewLine, post.Texts));
 }
 
 /// <summary>
@@ -100,7 +103,7 @@ public sealed class RecordFeedbackHandler(IAiJobStore jobs, IAccessScopes access
 
         var record = AiFeedback.Capture(job.Id, patch.Id, job.UserId, job.Capability, patch.Target, context.PostKind, context.Culture, context.InputHash,
             context.InputSummary, draft, final, disposition, result.ServedBy, result.External,
-            tenantSettings.TrainingConsent, now, options.Value.FeedbackRetentionDays);
+            tenantSettings.TrainingConsent, now, options.Value.FeedbackRetentionDays, context.PostId);
         await feedback.AddAsync(record, ct);
         return new FeedbackResult(true, disposition, null);
     }

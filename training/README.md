@@ -35,7 +35,8 @@ $t = 'dotnet run --project training/Ai.Training --'
 2. The admin makes a dataset (`POST /api/ai/training/datasets`); note its id.
 3. `prepare --dataset 7 --out training/work/acme-v7 --api ... --tenant acme`: `train.jsonl`, built with the module's own SEO
    prompt (`SeoPrompt`, without few-shot examples) and the starter `seo` group schema (`--schema file.json` for another group), plus
-   `manifest.json` and `work.json`.
+   `manifest.json` and `work.json`. A pair's user message uses the post's whole title and texts when the dataset carries them
+   (format 2), else the 600-character summary.
 4. Python environment, once: `python -m venv training/qlora/.venv`, then
    `training/qlora/.venv/Scripts/pip install -r training/qlora/requirements.txt` (CUDA GPU).
 5. `train --work training/work/acme-v7 --hf-model unsloth/Qwen3-4B --python training/qlora/.venv/Scripts/python --api ... --tenant acme`

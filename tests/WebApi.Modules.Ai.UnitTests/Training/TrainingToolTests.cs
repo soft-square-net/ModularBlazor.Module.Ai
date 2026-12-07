@@ -39,6 +39,20 @@ public sealed class TrainingToolTests
     }
 
     [Fact]
+    public void A_pair_with_the_posts_whole_text_is_prompted_with_that_text_not_the_summary()
+    {
+        const string whole =
+            "{\"culture\":\"en\",\"input\":\"Floods — Heavy rain\",\"title\":\"Floods\",\"texts\":[\"Heavy rain flooded the coast on Monday.\",\"Roads were closed for hours.\"]," +
+            "\"output\":{\"description\":\"Heavy rain floods the coast.\"},\"disposition\":\"accepted\"}\n";
+
+        var line = TrainingSteps.ChatExamples(whole, "seo", TrainingSteps.StarterSeoSchema, 6000).TrimEnd('\n');
+
+        var user = JsonDocument.Parse(line).RootElement.GetProperty("messages")[1].GetProperty("content").GetString()!;
+        user.ShouldContain("Title: Floods");
+        user.ShouldContain("Roads were closed for hours.");
+    }
+
+    [Fact]
     public void Only_seo_datasets_are_prepared() =>
         Should.Throw<InvalidOperationException>(() => TrainingSteps.ChatExamples(Pairs, "compose", TrainingSteps.StarterSeoSchema, 6000));
 
