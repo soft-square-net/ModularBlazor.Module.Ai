@@ -1,7 +1,7 @@
 # The training interface (A6)
 
-Module.Ai never trains a model. A separate tool, `ModularBlazor.Ai.Training` (QLoRA, run by the operator in the off-hours
-window on the serving GPU or on another machine), does. This page is the contract between the two: **a dataset manifest
+Module.Ai never trains a model. A separate tool, `ModularBlazor.Ai.Training` ([training/](../training/README.md) in this repo;
+QLoRA, run by the operator in the off-hours window on the serving GPU or on another machine), does. This page is the contract between the two: **a dataset manifest
 in, an adapter and eval reports out.** Everything goes over the module's HTTP API under `/api/ai/training`, as one tenant
 (the usual tenant header and a bearer token).
 
@@ -10,7 +10,7 @@ in, an adapter and eval reports out.** Everything goes over the module's HTTP AP
 | Permission | Holder | Routes |
 | --- | --- | --- |
 | `ai.train` | the trainer's service account | `GET status`, `GET datasets`, `GET datasets/{id}/manifest`, `GET datasets/{id}/data`, `POST adapters`, `GET adapters`, `POST adapters/{id}/eval`, `GET adapters/{id}/gate` |
-| `ai.configure` | the tenant's AI admin | `POST datasets`, `DELETE datasets/{id}`, `POST adapters/{id}/promote`, `POST adapters/{id}/rollout`, `POST rollback/{capability}` |
+| `ai.configure` | the tenant's AI admin | `POST datasets`, `DELETE datasets/{id}`, `POST adapters/{id}/promote`, `POST adapters/{id}/rollout`, `POST rollback/{capability}`; it also reads `GET status`, `GET datasets`, `GET datasets/{id}/manifest`, `GET adapters` and `GET adapters/{id}/gate` (the training page, `/ai/training`), never the pairs |
 
 The trainer can prepare a candidate and report its scores; only the tenant's admin can make it serve, and only through the gate.
 

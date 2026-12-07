@@ -64,7 +64,10 @@ public sealed class AiSettings : AggregateRoot<int>, ITenantOwned
     /// The regions (lower case, comma separated, e.g. <c>eu,me</c>) external providers may process the tenant's data in:
     /// a provider whose region is not listed (or unknown) is never used. Empty: no residency rule.
     /// </summary>
-    public string AllowedRegions { get; private set; } = "";
+    public string AllowedRegions { get => _allowedRegions ?? ""; private set => _allowedRegions = value; }
+
+    /// <summary>Null when read back from Oracle, which stores '' as NULL (the column takes NULL there).</summary>
+    private string? _allowedRegions = "";
 
     public IReadOnlyList<CapabilityPolicy> Policies => _policies;
 

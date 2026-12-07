@@ -66,7 +66,10 @@
               <option value="2">@L["Also contributing to shared training"]</option>
             </select>
           </div>
-          <div class="mud-input-helper-text">@L["Kept for {0} days, then removed. The choice at the time of each record is stored with it.", 365]</div>
+          <div class="mud-input-helper-text">
+            @L["Kept for {0} days, then removed. The choice at the time of each record is stored with it.", 365]
+            <a href="ai/training">@L["Training"]</a>
+          </div>
         </div>
         <div class="ai-row-actions">
           <button type="button" class="mud-button-root mud-button-outlined mud-button-error mud-button-small" disabled="@Busy" @onclick="DeleteFeedbackAsync">

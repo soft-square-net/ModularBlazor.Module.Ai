@@ -19,9 +19,11 @@ src/WebApi.Modules.Ai.Infrastructure/   AiDbContext and migrations (4 engines), 
 src/WebApi.Modules.Ai.Web/              entry assembly: IRuntimeModule, the route table, one REPR endpoint class per route
 src/openapi/ai.json                     the module's OpenAPI document, exported from Web
 src/WebApi.Modules.Ai.Client/           typed API client generated from that document (a hidden client module)
-src/Module.Ai/                          Blazor client module: the AI settings page (/ai) and the studio's Assistant panel
-tests/      UnitTests (Core, UseCases) and IntegrationTests (EF on SQLite, gate, job store, module unload)
+src/Module.Ai/                          Blazor client module: the AI settings (/ai), privacy (/ai/privacy) and training (/ai/training) pages and the studio's Assistant panel
+tests/      UnitTests (Core, UseCases), IntegrationTests (EF on SQLite, gate, job store, module unload) and MigrationTests (every migration
+            and the A6 training flow on real PostgreSQL, SQL Server, MySQL and Oracle in Docker)
 eval/       the evals: SEO (32 Arabic and 32 English posts with reference values) and page formats (the starter post kinds), and the tool that scores a model (eval/README.md)
+training/   ModularBlazor.Ai.Training: the operator's fine-tuning tool (A6), a .NET command line and the QLoRA script; not part of the module (training/README.md)
 playground/ Aspire AppHost: the platform, Ollama and this module
 ```
 
@@ -71,11 +73,14 @@ The module's id, route prefix and database schema are `ai`.
 | `GET /behavior/privacy`, `PUT /behavior/privacy` `{ optedOut }` | signed in | the caller's tracking state (tenant switch, own opt-out, retention, how many events are stored); opting out deletes the caller's events at once |
 | `GET /behavior/mine?take=`, `DELETE /behavior/mine` | signed in | the caller's own stored events, and deleting them; nobody else's, whatever the caller's rights |
 | `GET /shortcuts/next?postKind=&view=` | `ai.use` | `{ chips: [{ id, capability, reason }], roleKey, personalized }`: the actions to offer next (below) |
-| `GET /training/status` | `ai.train` | the off-hours window and whether it is open, the tenant's consent, per capability the eligible pairs, the minimum, the datasets and the active adapter (A6) |
+| `GET /training/status` | `ai.train` or `ai.configure` | the off-hours window and whether it is open, the tenant's consent, per capability the eligible pairs, the minimum, the datasets and the active adapter (A6) |
 | `POST /training/datasets`, `DELETE /training/datasets/{id}` | `ai.configure` | export the next immutable dataset version (403 without consent, 409 under `MinPairs`); delete one no serving or candidate adapter uses |
-| `GET /training/datasets?capability=`, `GET /training/datasets/{id}/manifest`, `GET /training/datasets/{id}/data` | `ai.train` | the versions, a manifest (JSON) and its pairs (JSON lines); 403 once the consent no longer allows the level |
-| `POST /training/adapters`, `GET /training/adapters?capability=` | `ai.train` | register a trained adapter as a candidate; the registry |
-| `POST /training/adapters/{id}/eval`, `GET /training/adapters/{id}/gate` | `ai.train` | report a baseline or candidate eval run; the gate's verdict and reasons |
+| `GET /training/datasets?capability=`, `GET /training/datasets/{id}/manifest` | `ai.train` or `ai.configure` | the versions and a manifest (JSON); 403 once the consent no longer allows the level |
+| `GET /training/datasets/{id}/data` | `ai.train` | a dataset's pairs (JSON lines), for the training tool only; 403 once the consent no longer allows the level |
+| `POST /training/adapters` | `ai.train` | register a trained adapter as a candidate |
+| `GET /training/adapters?capability=` | `ai.train` or `ai.configure` | the registry |
+| `POST /training/adapters/{id}/eval` | `ai.train` | report a baseline or candidate eval run |
+| `GET /training/adapters/{id}/gate` | `ai.train` or `ai.configure` | the gate's verdict and reasons |
 | `POST /training/adapters/{id}/promote`, `POST /training/adapters/{id}/rollout` `{ percent }` | `ai.configure` | promote (409 unless the gate passes), widen to 50 or 100 % |
 | `POST /training/rollback/{capability}` | `ai.configure` | one action back to the previous model name |
 
@@ -440,10 +445,30 @@ adapter), widened to 50 and 100 % by `POST /training/adapters/{id}/rollout`; the
 `POST /training/rollback/seo` is **one action**: the adapter is retired and the capability serves the previous model name again
 (the previous adapter at 100 %, or the base model).
 
+**The training tool** lives in [training/](training/README.md) (`ModularBlazor.Ai.Training`, a .NET command line plus the
+QLoRA script). It prepares chat examples with the module's own SEO prompt, trains only with `--run`, inside the window and with
+consent, writes the Ollama Modelfile, registers the candidate and posts the eval reports. It cannot promote.
+
 **Window.** `Ai:Training:Window` (UTC, `01:00-05:00`) is when the trainer may use the serving GPU; `GET /training/status` says
 whether it is open. Module.Ai starts no training run and pauses nothing.
 
-**Migration.** `TrainingAndAdapters` (all four engines): `training_datasets`, `adapters`, `eval_runs`.
+**The training page** (`/ai/training`, linked from the consent setting on `/ai`) is the admin's side of it: the consent, the
+window and, per capability, the pairs ready against `MinPairs` and what serves now; exporting a dataset with its filters
+(languages, post kind, dates, accepted and edited, external answers) and reading its manifest (never its pairs: those are
+the training tool's, `ai.train` only); the adapters the tool registered, each candidate's gate with its reasons, **Promote**
+(enabled once the gate passed; the server checks it again), the rollout steps and **Roll back**. The training account
+(`ai.train` without `ai.configure`) sees the same page without the buttons that change anything.
+
+**Migration.** `TrainingAndAdapters` (all four engines): `training_datasets`, `adapters`, `eval_runs`. `tests/WebApi.Modules.Ai.MigrationTests`
+applies every migration to real PostgreSQL 17, SQL Server 2022, MySQL 8.4 and Oracle Free 23 in Docker, runs the training flow there
+through the handlers (an Arabic dataset well past Oracle's 2000-character limit that reads back hash-equal, the unique version,
+a promotion, a refused candidate, a sticky rollout, rollback to the previous name, another tenant seeing nothing), then every
+Down and every Up again, and checks each engine's snapshot against the model. Without Docker its database tests are skipped.
+
+**Migration** `OracleLongTextAndEmptyRegions` (Oracle only, found by that harness): Oracle maps text without a length to
+NVARCHAR2(2000), so a dataset's pairs and manifest, feedback values and page-format trees now use NCLOB (copied through a new
+column, since Oracle cannot alter one to the other); and `ai_settings.AllowedRegions` takes NULL, because Oracle stores the
+default '' (no region rule) as NULL and saving the settings failed there. The other engines have no such migration.
 
 **Tests.** Records captured without consent are excluded (even after the tenant consents later), consent `none` exports nothing,
 sensitive and duplicate records are left out, no identity is in a line, a dataset version never changes, another tenant's records
@@ -613,10 +638,8 @@ http://localhost:5080/scalar. Data stays in the Docker volumes `ai-playground-da
 - **Saved and published events.** `IStudioHandle` has no event for them (only `Changed`), so nothing sends those two behavior
   types yet. They need a studio event contract in the platform, proposed separately.
 - **Manager or aggregate views of behavior**, and any use of behavior outside a person's own chips. Not built, by decision.
-- **The training tool itself** (`ModularBlazor.Ai.Training`). A6 builds the Module.Ai side and the contract
-  ([docs/training-interface.md](docs/training-interface.md)); where the tool lives is still to be decided.
+- **A training run.** The tool (`training/`, below) is written but has never trained: no run on any GPU yet.
 - **A shared (`contribute`) adapter.** Contribute datasets are exported per tenant; nothing serves a cross-tenant adapter yet.
-- **Training screens.** Datasets, adapters, the gate and rollback are API only; there is no page for them yet.
 - **Fuller training inputs.** A pair carries the 600-character input summary A4 keeps, not the whole post.
 - **Search S2 grounding** needs a Search that has `similar-text`; an older Search is served by the S1 stand-in.
 - **Votes need tagged posts.** A tenant with few published posts that carry Keyword values gets few or no votes (the

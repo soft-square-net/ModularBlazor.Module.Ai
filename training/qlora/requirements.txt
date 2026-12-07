@@ -1,0 +1,5 @@
+# The QLoRA trainer's Python packages (CUDA GPU). Install in a virtual environment of its own:
+#   python -m venv .venv && .venv/Scripts/pip install -r training/qlora/requirements.txt
+# Unsloth pins compatible torch / transformers / peft / trl / bitsandbytes versions for the GPU it finds.
+unsloth
+datasets

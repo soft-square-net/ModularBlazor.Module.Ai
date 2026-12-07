@@ -35,6 +35,24 @@ public sealed class AiDbContext(DbContextOptions<AiDbContext> options, ITenantCo
     public DbSet<AdapterVersion> Adapters => Set<AdapterVersion>();
     public DbSet<EvalRun> EvalRuns => Set<EvalRun>();
 
-    protected override void ConfigureModel(ModelBuilder modelBuilder) =>
+    protected override void ConfigureModel(ModelBuilder modelBuilder)
+    {
         modelBuilder.ApplyConfigurationsFromAssembly(Assembly.GetExecutingAssembly());
+
+        if (Database.ProviderName == "Oracle.EntityFrameworkCore")
+        {
+            // Oracle maps an unbounded string to NVARCHAR2(2000). These hold more: a dataset's pairs and manifest (megabytes),
+            // feedback values (up to 8,000 characters) and page-format trees. None of them is compared in a query (Oracle
+            // cannot compare an NCLOB; IS NULL works).
+            modelBuilder.Entity<TrainingDataset>().Property(x => x.Content).HasColumnType("NCLOB");
+            modelBuilder.Entity<TrainingDataset>().Property(x => x.Manifest).HasColumnType("NCLOB");
+            modelBuilder.Entity<AiFeedback>().Property(x => x.Draft).HasColumnType("NCLOB");
+            modelBuilder.Entity<AiFeedback>().Property(x => x.Final).HasColumnType("NCLOB");
+            modelBuilder.Entity<FormatProposal>().Property(x => x.ProposedTrees).HasColumnType("NCLOB");
+            modelBuilder.Entity<FormatProposal>().Property(x => x.SavedTrees).HasColumnType("NCLOB");
+
+            // Oracle stores '' as NULL, and "no region rule" is '': the column takes NULL there and reads back as ''.
+            modelBuilder.Entity<AiSettings>().Property(x => x.AllowedRegions).IsRequired(false);
+        }
+    }
 }
