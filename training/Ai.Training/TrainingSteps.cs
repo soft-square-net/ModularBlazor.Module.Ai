@@ -8,6 +8,9 @@ using soft.square.net.WebApi.Modules.Ai.UseCases.Training;
 
 namespace ModularBlazor.Ai.Training;
 
+/// <summary>One contributor of a shared adapter, as the operator's work folder records it (<c>sources.json</c>; never sent to a tenant).</summary>
+internal sealed record SharedSource(string Tenant, int DatasetId, int Version, string ContentHash);
+
 /// <summary>The pure steps of the tool (no network, no GPU): checked by the unit tests.</summary>
 internal static class TrainingSteps
 {
@@ -115,6 +118,42 @@ internal static class TrainingSteps
     {
         var raw = $"{baseOllamaModel.Replace(':', '-')}-{capability}-{tenant}-v{datasetVersion}".ToLowerInvariant();
         return new string(raw.Select(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '.' or '_' ? c : '-').ToArray());
+    }
+
+    // ---- shared adapters ----------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// The token of one source tenant for the shared commands: env <c>AI_TRAINING_TOKEN_&lt;TENANT&gt;</c> (upper case, other
+    /// characters as <c>_</c>), e.g. <c>AI_TRAINING_TOKEN_ACME_NEWS</c> for <c>acme-news</c>.
+    /// </summary>
+    public static string TokenVariable(string tenant) =>
+        "AI_TRAINING_TOKEN_" + new string(tenant.ToUpperInvariant().Select(c => char.IsAsciiLetterOrDigit(c) ? c : '_').ToArray());
+
+    /// <summary>The newest contribute-level dataset in a tenant's list (<c>GET /training/datasets</c>), or null.</summary>
+    public static JsonObject? LatestContribute(JsonArray datasets) =>
+        datasets.OfType<JsonObject>()
+            .Where(d => d["consentLevel"]?.GetValue<string>() == "contribute")
+            .OrderByDescending(d => d["version"]!.GetValue<int>())
+            .FirstOrDefault();
+
+    /// <summary>
+    /// The sources that withdrew since a shared adapter was trained: the tenant no longer contributes, or its dataset is gone
+    /// (lowering consent deletes the datasets above the new level; so does retention). <paramref name="now"/> per tenant: its
+    /// consent and the content hashes of its datasets today.
+    /// </summary>
+    public static IReadOnlyList<SharedSource> Withdrawn(IEnumerable<SharedSource> sources, IReadOnlyDictionary<string, (string Consent, IReadOnlyCollection<string> Hashes)> now) =>
+        [.. sources.Where(s => !now.TryGetValue(s.Tenant, out var t) || t.Consent != "contribute"
+            || !t.Hashes.Contains(s.ContentHash, StringComparer.OrdinalIgnoreCase))];
+
+    /// <summary>
+    /// The serving name of a shared adapter: base, capability, "shared" and the first 8 hex of the hash of its sources (the same
+    /// sources give the same name; no tenant in it).
+    /// </summary>
+    public static string SharedServingName(string baseOllamaModel, string capability, IEnumerable<string> sourceHashes)
+    {
+        var joined = string.Join(',', sourceHashes.Select(h => h.ToLowerInvariant()).Order(StringComparer.Ordinal));
+        var tag = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(joined)))[..8];
+        return ServingName(baseOllamaModel, capability, "shared", 0).Replace("-v0", "-" + tag);
     }
 
     /// <summary>Reads an eval report written by <c>eval/Ai.Eval --report</c>, as the module's request type.</summary>

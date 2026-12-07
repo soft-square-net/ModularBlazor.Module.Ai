@@ -1192,6 +1192,37 @@
         }
       }
     },
+    "/api/ai/training/shared/withdrawals": {
+      "post": {
+        "tags": [
+          "Training"
+        ],
+        "summary": "Report a withdrawn contributor dataset: its shared adapters get a retire-by deadline.",
+        "operationId": "Ai_WithdrawSharedSource",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WithdrawSourceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WithdrawalResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/ai/shortcuts/next": {
       "get": {
         "tags": [
@@ -1652,6 +1683,22 @@
             "format": "date-time"
           },
           "retiredAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "kind": {
+            "type": "string",
+            "default": "own"
+          },
+          "contributors": {
+            "type": "integer",
+            "format": "int32",
+            "default": 0
+          },
+          "retireBy": {
             "type": [
               "null",
               "string"
@@ -3517,6 +3564,15 @@
               "null",
               "string"
             ]
+          },
+          "sources": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -4250,6 +4306,35 @@
           "version": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "WithdrawalResult": {
+        "required": [
+          "source",
+          "adapters"
+        ],
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "adapters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdapterDto"
+            }
+          }
+        }
+      },
+      "WithdrawSourceRequest": {
+        "required": [
+          "source"
+        ],
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string"
           }
         }
       }

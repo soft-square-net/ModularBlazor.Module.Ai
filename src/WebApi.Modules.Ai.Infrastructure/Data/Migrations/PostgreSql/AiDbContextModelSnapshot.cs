@@ -525,6 +525,9 @@ namespace soft.square.net.WebApi.Modules.Ai.Infrastructure.Data.Migrations.Postg
                     b.Property<int>("DatasetVersion")
                         .HasColumnType("integer");
 
+                    b.Property<int>("Kind")
+                        .HasColumnType("integer");
+
                     b.Property<int?>("PreviousAdapterId")
                         .HasColumnType("integer");
 
@@ -543,6 +546,9 @@ namespace soft.square.net.WebApi.Modules.Ai.Infrastructure.Data.Migrations.Postg
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)");
 
+                    b.Property<DateTimeOffset?>("RetireBy")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTimeOffset?>("RetiredAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -553,6 +559,9 @@ namespace soft.square.net.WebApi.Modules.Ai.Infrastructure.Data.Migrations.Postg
                         .IsRequired()
                         .HasMaxLength(160)
                         .HasColumnType("character varying(160)");
+
+                    b.Property<string>("Sources")
+                        .HasColumnType("text");
 
                     b.Property<int>("Status")
                         .HasColumnType("integer");

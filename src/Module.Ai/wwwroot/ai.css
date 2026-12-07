@@ -60,3 +60,4 @@ textarea.ai-input { resize: vertical; }
 .ai-facts dt { font-weight: 600; color: var(--mud-palette-text-secondary); }
 .ai-facts dd { margin: 0; }
 .ai-manifest { max-height: 24em; direction: ltr; text-align: left; }
+.ai-chip { display: inline-block; padding: 0 6px; border-radius: 10px; background: var(--mud-palette-background-gray); }

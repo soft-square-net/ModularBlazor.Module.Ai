@@ -200,7 +200,17 @@
               @foreach (var a in _adapters)
               {
                 <tr>
-                  <td><code>@a.ServingModel</code> <span class="ai-muted ai-small">@CapabilityName(a.Capability)</span></td>
+                  <td>
+                    <code>@a.ServingModel</code> <span class="ai-muted ai-small">@CapabilityName(a.Capability)</span>
+                    @if (a.Kind == "shared")
+                    {
+                      <span class="ai-chip ai-small" title="@L["Trained on the contributed data of several organisations; served to contributing organisations only."].Value">@L["Shared ({0} organisations)", a.Contributors]</span>
+                    }
+                    @if (a.RetireBy is { } retireBy && a.Status != "retired")
+                    {
+                      <div class="ai-error ai-small" role="status">@L["A contributor withdrew: it stops serving on {0}. Promote a version trained without that data before then.", When(retireBy)]</div>
+                    }
+                  </td>
                   <td>@a.BaseModel</td>
                   <td class="ai-num">v@(a.DatasetVersion)</td>
                   <td><span class="@StateClass(a.Status)">@StateName(a.Status)</span></td>
@@ -213,7 +223,7 @@
                       @if (_canConfigure)
                       {
                         <button type="button" class="mud-button-root mud-button-filled mud-button-primary mud-button-small"
-                                disabled="@(Busy || !(_gates.TryGetValue(a.Id, out var g) && g.Passed))" @onclick="() => PromoteAsync(a)">
+                                disabled="@(Busy || a.RetireBy is not null || !(_gates.TryGetValue(a.Id, out var g) && g.Passed))" @onclick="() => PromoteAsync(a)">
                           @L["Promote"]
                         </button>
                       }
@@ -259,6 +269,7 @@
         </div>
         <p class="mud-typography mud-typography-caption ai-muted">
           @L["Rollout counts jobs, and each person keeps the same model while it widens. Roll back retires the serving adapter and puts back the model that served before it."]
+          @L["A shared adapter serves only while this organisation contributes; when a contributor withdraws, it stops at the deadline shown."]
         </p>
       }
     </section>

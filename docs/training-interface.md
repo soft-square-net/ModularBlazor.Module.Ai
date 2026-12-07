@@ -9,7 +9,7 @@ in, an adapter and eval reports out.** Everything goes over the module's HTTP AP
 
 | Permission | Holder | Routes |
 | --- | --- | --- |
-| `ai.train` | the trainer's service account | `GET status`, `GET datasets`, `GET datasets/{id}/manifest`, `GET datasets/{id}/data`, `POST adapters`, `GET adapters`, `POST adapters/{id}/eval`, `GET adapters/{id}/gate` |
+| `ai.train` | the trainer's service account | `GET status`, `GET datasets`, `GET datasets/{id}/manifest`, `GET datasets/{id}/data`, `POST adapters`, `GET adapters`, `POST adapters/{id}/eval`, `GET adapters/{id}/gate`, `POST shared/withdrawals` |
 | `ai.configure` | the tenant's AI admin | `POST datasets`, `DELETE datasets/{id}`, `POST adapters/{id}/promote`, `POST adapters/{id}/rollout`, `POST rollback/{capability}`; it also reads `GET status`, `GET datasets`, `GET datasets/{id}/manifest`, `GET adapters` and `GET adapters/{id}/gate` (the training page, `/ai/training`), never the pairs |
 
 The trainer can prepare a candidate and report its scores; only the tenant's admin can make it serve, and only through the gate.
@@ -54,6 +54,28 @@ The trainer can prepare a candidate and report its scores; only the tenant's adm
 8. **Rollback** (admin, one action). `POST /training/rollback/seo` retires the active adapter and serves the model it replaced:
    the previous adapter again at 100 %, or the base model. The answer names the model now serving.
 
+## Shared adapters (contributing tenants only)
+
+One adapter trained on the `contribute` datasets of several tenants. The tool runs it with one `ai.train` token per tenant
+(env `AI_TRAINING_TOKEN_<TENANT>`); the module never learns who else contributed.
+
+1. **Prepare** (`prepare-shared --tenants a,b --capability seo --out DIR`): each tenant's `GET status` must say `contribute`; its
+   newest `contribute` dataset is read and hash-checked; all pairs become one `train.jsonl`, and `sources.json` (operator side
+   only) records tenant, dataset id, version and content hash per source.
+2. **Train and publish** as above (`train` checks every source still contributes and every window is open). The proposed
+   serving name is `<base>-<capability>-shared-<8 hex of the sources' hash>`.
+3. **Register in each tenant** (`register-shared`): `POST /training/adapters { capability, datasetId, baseModel, servingModel,
+   datasetHash, sources: [contentHash, ...] }` with that tenant's own dataset. Refused (403) unless the tenant's consent is
+   `contribute` now; invalid unless the dataset is `contribute`-level, is one of the sources, and there are at least 2 (at most
+   256) sources, each a SHA-256 hex. The adapter is `kind: "shared"` and shows `contributors` (the number of sources).
+4. **Evaluate, gate, promote, roll out, roll back** per tenant, as for an own adapter.
+5. **Withdrawal** (`sync-shared --work DIR`, run regularly): a source withdrew when its tenant's consent is no longer
+   `contribute` or its dataset is gone (lowering consent deletes the datasets above the new level; a candidate's or active
+   adapter's dataset is never pruned otherwise). For each, the tool calls `POST /training/shared/withdrawals { source }` in every
+   other source tenant: their shared adapters trained on it get `retireBy` = now + `Ai:Training:SharedWithdrawalDays` (14; an
+   earlier deadline stays; repeating it changes nothing). Then prepare again without that tenant, train, gate and promote
+   before the deadline. Exit code 3 means withdrawals were reported.
+
 ## The gate (strict, per culture)
 
 On the same eval set (`evalSetHash`), with the same number of posts, at least `Ai:Training:Gate:MinEvalPerCulture` (30) per
@@ -74,6 +96,8 @@ For a job of a tunable capability, the router asks for the active adapter only w
 route is never changed) and the tenant's consent **now** is `own-adapter` or `contribute`. A user is inside the rollout when
 `SHA-256(tenant|user|capability|adapterId)` mod 100 < the percent: sticky, and a wider step keeps everyone who was in. Users
 outside get the model the adapter replaced. The job's `servedBy` names the model, so feedback records what served it.
+A shared adapter serves only while the tenant's consent is `contribute`, and not at or after its `retireBy`: then the route's own
+model serves. A candidate with a `retireBy` is not promoted (409).
 
 ## Consent
 
@@ -81,13 +105,14 @@ outside get the model the adapter replaced. The job's `servedBy` names the model
 | --- | --- | --- |
 | `none` (default) | none (export 403) | no |
 | `ownAdapter` | `own-adapter` | yes, this tenant only |
-| `contribute` | `own-adapter`, `contribute` | yes |
+| `contribute` | `own-adapter`, `contribute` | yes, own or shared |
 
 A record enters a dataset only if its **consent snapshot** (the consent when the editor decided) reaches the dataset's level, and
 only if no text in it would be touched by the redaction rules (an e-mail, a phone or account number, a key, a token): such a
 record is left out whole. Lowering the consent deletes the datasets above the new level, refuses reading the rest above it, and
-switches the adapter off at once (it stays registered). `contribute` datasets are made per tenant; merging them into a shared base
-adapter is the trainer's job and is not served by this module yet.
+switches the adapter off at once (it stays registered). Lowering it from `contribute` switches a shared adapter off for this
+tenant at once, and its data leaves the next shared version (its contribute datasets are deleted).
+
 
 ## Retention
 

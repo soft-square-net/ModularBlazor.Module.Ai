@@ -83,6 +83,7 @@ The module's id, route prefix and database schema are `ai`.
 | `GET /training/adapters/{id}/gate` | `ai.train` or `ai.configure` | the gate's verdict and reasons |
 | `POST /training/adapters/{id}/promote`, `POST /training/adapters/{id}/rollout` `{ percent }` | `ai.configure` | promote (409 unless the gate passes), widen to 50 or 100 % |
 | `POST /training/rollback/{capability}` | `ai.configure` | one action back to the previous model name |
+| `POST /training/shared/withdrawals` `{ source }` | `ai.train` | a contributing dataset (its content hash) was withdrawn: the shared adapters trained on it get a retire-by deadline |
 
 A job belongs to the user who started it: anyone else (another user, another tenant) gets 404.
 
@@ -451,6 +452,19 @@ adapter), widened to 50 and 100 % by `POST /training/adapters/{id}/rollout`; the
 `POST /training/rollback/seo` is **one action**: the adapter is retired and the capability serves the previous model name again
 (the previous adapter at 100 %, or the base model).
 
+**Shared adapters.** Tenants whose consent is `contribute` can share one adapter trained on all their contribute datasets
+together. The operator's tool (`prepare-shared`) reads each tenant's newest contribute dataset with that tenant's own token and
+registers the candidate in **each** contributing tenant (`register-shared`) on that tenant's own dataset, with `sources`: the
+SHA-256 content hashes of every contributing dataset (at least two). The module stores only those hashes, never a tenant name;
+the training page shows "Shared (n organisations)". Each tenant runs its own gate, promotion, rollout and rollback. A shared
+adapter is registered, promoted and **served only while the tenant's consent is `contribute`**: lowering it switches the shared
+adapter off for that tenant at once. **Withdrawal:** lowering the consent also deletes the tenant's contribute datasets, so its
+data leaves the next shared version at once. The tool's `sync-shared` finds the withdrawn source (consent no longer
+`contribute`, or its dataset gone) and reports it to every other contributor (`POST /training/shared/withdrawals`): their shared
+adapters trained on it keep serving until a deadline, `Ai:Training:SharedWithdrawalDays` (14) days later, so a version trained
+without that data can pass the gate first. Past the deadline the adapter serves no one (the route's own model), and a candidate
+with a deadline is not promoted. Detecting a withdrawal depends on the operator running `sync-shared`.
+
 **The training tool** lives in [training/](training/README.md) (`ModularBlazor.Ai.Training`, a .NET command line plus the
 QLoRA script). It prepares chat examples with the module's own SEO prompt, trains only with `--run`, inside the window and with
 consent, writes the Ollama Modelfile, registers the candidate and posts the eval reports. It cannot promote.
@@ -475,6 +489,10 @@ Down and every Up again, and checks each engine's snapshot against the model. Wi
 NVARCHAR2(2000), so a dataset's pairs and manifest, feedback values and page-format trees now use NCLOB (copied through a new
 column, since Oracle cannot alter one to the other); and `ai_settings.AllowedRegions` takes NULL, because Oracle stores the
 default '' (no region rule) as NULL and saving the settings failed there. The other engines have no such migration.
+
+**Migration** `SharedAdapters` (all four engines): `ai_adapters` gains `Kind` (0 own, 1 shared), `Sources` (the comma-separated
+source hashes; NCLOB on Oracle) and `RetireBy`. The harness stores a shared adapter with 40 sources and a withdrawal deadline in
+another tenant and reads them back on each engine.
 
 **Tests.** Records captured without consent are excluded (even after the tenant consents later), consent `none` exports nothing,
 sensitive and duplicate records are left out, no identity is in a line, a dataset version never changes, another tenant's records
@@ -508,6 +526,7 @@ level, an external route is never switched; the module still unloads.
 | `Ai:Training:KeepDatasetVersions` | `3` | dataset versions kept per capability (older ones no adapter uses are deleted; 0: all) |
 | `Ai:Training:Window` | `01:00-05:00` | the off-hours window (UTC) the trainer may use the serving GPU in; empty: never |
 | `Ai:Training:InitialRolloutPercent` | `10` | the share of users a promoted adapter serves first (10, 50 or 100) |
+| `Ai:Training:SharedWithdrawalDays` | `14` | how long a shared adapter keeps serving the other contributors after one withdraws (0: it stops at once) |
 | `Ai:Training:Gate:MinEvalPerCulture` / `MinKeywordF1Gain` / `MaxP95Ratio` | `30` / `0.03` / `1.5` | the promotion gate |
 | `Ai:FewShotExamples` / `FewShotChars` / `FewShotCandidates` | `2` / `600` / `40` | accepted pairs put in a prompt, characters of each, newest kept pairs the best matches are picked from (0 examples: off) |
 
@@ -646,7 +665,8 @@ http://localhost:5080/scalar. Data stays in the Docker volumes `ai-playground-da
   types yet. They need a studio event contract in the platform, proposed separately.
 - **Manager or aggregate views of behavior**, and any use of behavior outside a person's own chips. Not built, by decision.
 - **A training run.** The tool (`training/`, below) is written but has never trained: no run on any GPU yet.
-- **A shared (`contribute`) adapter.** Contribute datasets are exported per tenant; nothing serves a cross-tenant adapter yet.
+- **Automatic withdrawal reports.** A shared adapter's other contributors learn of a withdrawal only when the operator runs
+  `sync-shared`; the module does not push it across tenants by itself.
 - **The post's values before the suggestion.** A pair's prompt shows no current values (`{}`): what the post had before the
   editor applied the suggestion is not kept, and the post read again already holds the applied values.
 - **Search S2 grounding** needs a Search that has `similar-text`; an older Search is served by the S1 stand-in.

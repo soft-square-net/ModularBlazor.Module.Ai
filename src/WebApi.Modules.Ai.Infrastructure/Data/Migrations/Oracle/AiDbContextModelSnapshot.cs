@@ -523,6 +523,9 @@ namespace soft.square.net.WebApi.Modules.Ai.Infrastructure.Data.Migrations.Oracl
                     b.Property<int>("DatasetVersion")
                         .HasColumnType("NUMBER(10)");
 
+                    b.Property<int>("Kind")
+                        .HasColumnType("NUMBER(10)");
+
                     b.Property<int?>("PreviousAdapterId")
                         .HasColumnType("NUMBER(10)");
 
@@ -541,6 +544,9 @@ namespace soft.square.net.WebApi.Modules.Ai.Infrastructure.Data.Migrations.Oracl
                         .HasMaxLength(128)
                         .HasColumnType("NVARCHAR2(128)");
 
+                    b.Property<DateTimeOffset?>("RetireBy")
+                        .HasColumnType("TIMESTAMP(7) WITH TIME ZONE");
+
                     b.Property<DateTimeOffset?>("RetiredAt")
                         .HasColumnType("TIMESTAMP(7) WITH TIME ZONE");
 
@@ -551,6 +557,9 @@ namespace soft.square.net.WebApi.Modules.Ai.Infrastructure.Data.Migrations.Oracl
                         .IsRequired()
                         .HasMaxLength(160)
                         .HasColumnType("NVARCHAR2(160)");
+
+                    b.Property<string>("Sources")
+                        .HasColumnType("NCLOB");
 
                     b.Property<int>("Status")
                         .HasColumnType("NUMBER(10)");

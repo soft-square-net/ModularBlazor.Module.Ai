@@ -525,6 +525,9 @@ namespace soft.square.net.WebApi.Modules.Ai.Infrastructure.Data.Migrations.SqlSe
                     b.Property<int>("DatasetVersion")
                         .HasColumnType("int");
 
+                    b.Property<int>("Kind")
+                        .HasColumnType("int");
+
                     b.Property<int?>("PreviousAdapterId")
                         .HasColumnType("int");
 
@@ -543,6 +546,9 @@ namespace soft.square.net.WebApi.Modules.Ai.Infrastructure.Data.Migrations.SqlSe
                         .HasMaxLength(128)
                         .HasColumnType("nvarchar(128)");
 
+                    b.Property<DateTimeOffset?>("RetireBy")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<DateTimeOffset?>("RetiredAt")
                         .HasColumnType("datetimeoffset");
 
@@ -553,6 +559,9 @@ namespace soft.square.net.WebApi.Modules.Ai.Infrastructure.Data.Migrations.SqlSe
                         .IsRequired()
                         .HasMaxLength(160)
                         .HasColumnType("nvarchar(160)");
+
+                    b.Property<string>("Sources")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<int>("Status")
                         .HasColumnType("int");

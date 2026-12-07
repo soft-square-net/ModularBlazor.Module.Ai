@@ -266,5 +266,9 @@
   "Examples in prompts only": "أمثلة في التعليمات فقط",
   "Candidate": "مرشَّح",
   "Retired": "متقاعد",
-  "Training": "التدريب"
+  "Training": "التدريب",
+  "Trained on the contributed data of several organisations; served to contributing organisations only.": "مدرَّب على البيانات المساهَم بها من عدة مؤسسات؛ ولا يخدم إلا المؤسسات المساهِمة.",
+  "Shared ({0} organisations)": "مشترك ({0} مؤسسات)",
+  "A contributor withdrew: it stops serving on {0}. Promote a version trained without that data before then.": "انسحبت مؤسسة مساهِمة: يتوقف عن الخدمة في {0}. رقِّ قبل ذلك نسخة مدرَّبة بدون تلك البيانات.",
+  "A shared adapter serves only while this organisation contributes; when a contributor withdraws, it stops at the deadline shown.": "المحوِّل المشترك يخدم ما دامت هذه المؤسسة تساهم؛ وإذا انسحبت مؤسسة مساهِمة يتوقف في الموعد المعروض."
 }

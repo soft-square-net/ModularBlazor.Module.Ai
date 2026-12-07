@@ -836,4 +836,20 @@ namespace soft.square.net.WebApi.Modules.Ai.Web.Training
         private static async Task<Results<Ok<RollbackResult>, ProblemHttpResult>> HandleAsync(string capability, ISender sender, CancellationToken ct) =>
             (await sender.Send(new RollbackCommand(capability), ct)).ToOkResult();
     }
+
+    /// <summary>
+    /// POST /training/shared/withdrawals: a contributing dataset (by its content hash) was withdrawn; the shared adapters trained
+    /// on it stop serving at a deadline (<c>Ai:Training:SharedWithdrawalDays</c>). Sent by the trainer's tool to each other contributor.
+    /// </summary>
+    public sealed class WithdrawSource : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder group) =>
+            group.MapPost("/shared/withdrawals", HandleAsync)
+                .RequirePermission(AiPermissions.Train)
+                .WithName("Ai_WithdrawSharedSource")
+                .WithSummary("Report a withdrawn contributor dataset: its shared adapters get a retire-by deadline.");
+
+        private static async Task<Results<Ok<WithdrawalResult>, ProblemHttpResult>> HandleAsync(WithdrawSourceRequest request, ISender sender, CancellationToken ct) =>
+            (await sender.Send(new WithdrawSourceCommand(request), ct)).ToOkResult();
+    }
 }
