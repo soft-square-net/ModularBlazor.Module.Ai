@@ -147,7 +147,7 @@ public sealed class TrainingTests : IDisposable
         await using var context = _db.For(tenant);
         var clients = Substitute.For<IChatClientFactory>();
         clients.Supports(Arg.Any<string>()).Returns(true);
-        var selector = new AdapterModelSelector(new EfRepository<AdapterVersion>(context), new EfRepository<AiSettings>(context), new Tenant(tenant), Opts);
+        var selector = new AdapterModelSelector(new EfRepository<AdapterVersion>(context), new EfRepository<AiSettings>(context), new Tenant(tenant), Opts, _clock);
         var router = new AiRouter(new EfRepository<AiSettings>(context), new EfRepository<AiProvider>(context), new EfRepository<AiUsageRecord>(context), clients, Opts, _clock, selector);
         return (await router.RouteAsync(Capabilities.Seo, default, user)).Value.Model;
     }
@@ -467,5 +467,94 @@ public sealed class TrainingTests : IDisposable
         route.Value.External.ShouldBeTrue();
         route.Value.Model.ShouldBe("gpt-4.1");
         await selector.DidNotReceiveWithAnyArgs().ModelForAsync(default!, default!, default);
+    }
+
+    // ---- shared adapters ------------------------------------------------------------------------------------------------
+
+    private async Task<Result<AdapterDto>> RegisterShared(string tenant, int datasetId, string serving, IReadOnlyList<string> sources)
+    {
+        await using var context = _db.For(tenant);
+        return await new RegisterAdapterHandler(new EfRepository<TrainingDataset>(context), new EfRepository<AdapterVersion>(context), new EfRepository<AdapterVersion>(context),
+            new EfRepository<AiSettings>(context), Who("trainer"), Opts, _clock)
+            .Handle(new RegisterAdapterCommand(new RegisterAdapterRequest("seo", datasetId, "qwen3:4b", serving, Sources: sources)), default);
+    }
+
+    private async Task<Result<WithdrawalResult>> Withdraw(string tenant, string source)
+    {
+        await using var context = _db.For(tenant);
+        return await new WithdrawSourceHandler(new EfRepository<AdapterVersion>(context), Opts, _clock).Handle(new WithdrawSourceCommand(new WithdrawSourceRequest(source)), default);
+    }
+
+    private async Task<DatasetSummary> Contributor(string tenant)
+    {
+        await SetConsent(tenant, TrainingConsent.Contribute);
+        await AddFeedback(tenant, 3, TrainingConsent.Contribute, tenant);
+        var dataset = await Export(tenant, "contribute");
+        dataset.IsSuccess.ShouldBeTrue(string.Join(",", dataset.Errors));
+        return dataset.Value;
+    }
+
+    [Fact]
+    public async Task A_shared_adapter_serves_contributors_only_and_a_withdrawal_retires_it_at_the_deadline()
+    {
+        _options.Training.InitialRolloutPercent = 100;
+        var acme = await Contributor("acme");
+        var globex = await Contributor("globex");
+        string[] sources = [acme.ContentHash, globex.ContentHash];
+        const string shared = "qwen3-4b-seo-shared-1a2b3c4d";
+
+        // Registered in each contributor on its own dataset; a tenant that does not contribute cannot have it.
+        foreach (var (tenant, dataset) in new[] { ("acme", acme), ("globex", globex) })
+        {
+            var adapter = await RegisterShared(tenant, dataset.Id, shared, sources);
+            adapter.IsSuccess.ShouldBeTrue(string.Join(",", adapter.Errors));
+            adapter.Value.Kind.ShouldBe("shared");
+            adapter.Value.Contributors.ShouldBe(2);
+            await Report(tenant, adapter.Value.Id, EvalRoles.Baseline, "qwen3:4b", 0.57);
+            await Report(tenant, adapter.Value.Id, EvalRoles.Candidate, shared, 0.65);
+            (await Promote(tenant, adapter.Value.Id)).IsSuccess.ShouldBeTrue();
+        }
+
+        await SetConsent("initech", TrainingConsent.OwnAdapter);
+        await AddFeedback("initech", 3);
+        var own = (await Export("initech")).Value;
+        (await RegisterShared("initech", own.Id, shared, [own.ContentHash, acme.ContentHash])).Status.ShouldBe(ResultStatus.Forbidden);
+
+        (await ModelOf("acme", "u1")).ShouldBe(shared);
+        (await ModelOf("globex", "u1")).ShouldBe(shared);
+
+        // globex withdraws: its contribute dataset is deleted and the shared adapter stops serving it at once.
+        await SetConsent("globex", TrainingConsent.OwnAdapter, viaHandler: true);
+        (await ModelOf("globex", "u1")).ShouldBe("qwen3:4b");
+
+        // The tool reports it to acme: acme keeps the adapter until the deadline, then the route's own model.
+        var withdrawal = await Withdraw("acme", globex.ContentHash);
+        withdrawal.IsSuccess.ShouldBeTrue();
+        var retireBy = withdrawal.Value.Adapters.ShouldHaveSingleItem().RetireBy;
+        retireBy.ShouldBe(_clock.Now.AddDays(14));
+        (await Withdraw("acme", globex.ContentHash)).Value.Adapters.Single().RetireBy.ShouldBe(retireBy); // repeating changes nothing
+        (await Withdraw("acme", new string('f', 64))).Value.Adapters.ShouldBeEmpty();
+        (await Withdraw("acme", "globex")).Status.ShouldBe(ResultStatus.Invalid);
+
+        _clock.Now = _clock.Now.AddDays(13);
+        (await ModelOf("acme", "u1")).ShouldBe(shared);
+        _clock.Now = _clock.Now.AddDays(2);
+        (await ModelOf("acme", "u1")).ShouldBe("qwen3:4b");
+    }
+
+    [Fact]
+    public async Task A_shared_candidate_a_contributor_withdrew_from_is_not_promoted()
+    {
+        var acme = await Contributor("acme");
+        var other = new string('b', 64);
+        var adapter = (await RegisterShared("acme", acme.Id, "qwen3-4b-seo-shared-v2", [acme.ContentHash, other])).Value;
+        await Report("acme", adapter.Id, EvalRoles.Baseline, "qwen3:4b", 0.57);
+        await Report("acme", adapter.Id, EvalRoles.Candidate, "qwen3-4b-seo-shared-v2", 0.65);
+
+        await Withdraw("acme", other);
+
+        var promoted = await Promote("acme", adapter.Id);
+        promoted.Status.ShouldBe(ResultStatus.Conflict);
+        promoted.Errors.ShouldContain(e => e.Contains("withdrew"));
     }
 }

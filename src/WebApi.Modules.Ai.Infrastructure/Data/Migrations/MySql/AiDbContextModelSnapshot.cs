@@ -505,6 +505,9 @@ namespace soft.square.net.WebApi.Modules.Ai.Infrastructure.Data.Migrations.MySql
                     b.Property<int>("DatasetVersion")
                         .HasColumnType("int");
 
+                    b.Property<int>("Kind")
+                        .HasColumnType("int");
+
                     b.Property<int?>("PreviousAdapterId")
                         .HasColumnType("int");
 
@@ -523,6 +526,9 @@ namespace soft.square.net.WebApi.Modules.Ai.Infrastructure.Data.Migrations.MySql
                         .HasMaxLength(128)
                         .HasColumnType("varchar(128)");
 
+                    b.Property<DateTime?>("RetireBy")
+                        .HasColumnType("datetime(6)");
+
                     b.Property<DateTime?>("RetiredAt")
                         .HasColumnType("datetime(6)");
 
@@ -533,6 +539,9 @@ namespace soft.square.net.WebApi.Modules.Ai.Infrastructure.Data.Migrations.MySql
                         .IsRequired()
                         .HasMaxLength(160)
                         .HasColumnType("varchar(160)");
+
+                    b.Property<string>("Sources")
+                        .HasColumnType("longtext");
 
                     b.Property<int>("Status")
                         .HasColumnType("int");

@@ -189,6 +189,34 @@ public abstract class MigrationHarness
             (await other.EvalRuns.CountAsync(Ct)).ShouldBe(0);
         }
         (await ModelForAsync(connection, "globex", users[0])).ShouldBeNull();
+
+        // A shared adapter (another tenant): 40 source hashes pass Oracle's 2000-character limit; kind and deadline round-trip.
+        var hashes = Enumerable.Range(0, 40).Select(i => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(BitConverter.GetBytes(i)))).ToList();
+        int sharedId;
+        await using (var context = Context(connection, "initech"))
+        {
+            var dataset = TrainingDataset.Create("seo", 1, TrainingConsent.Contribute, 1, "{}", hashes[7], "{}\n", "admin", Now);
+            await new EfRepository<TrainingDataset>(context).AddAsync(dataset, Ct);
+            var shared = AdapterVersion.RegisterShared("seo", "qwen3:4b", "qwen3-4b-seo-shared-0a1b2c3d", dataset, hashes, "trainer", Now);
+            await new EfRepository<AdapterVersion>(context).AddAsync(shared, Ct);
+            sharedId = shared.Id;
+        }
+        await using (var context = Context(connection, "initech"))
+        {
+            var withdrawn = await new WithdrawSourceHandler(new EfRepository<AdapterVersion>(context), Opts, TimeProvider.System)
+                .Handle(new WithdrawSourceCommand(new WithdrawSourceRequest(hashes[3])), Ct);
+            withdrawn.Value.Adapters.ShouldHaveSingleItem().Id.ShouldBe(sharedId);
+        }
+        await using (var context = Context(connection, "initech"))
+        {
+            var stored = (await new EfRepository<AdapterVersion>(context).ListAsync(new SharedAdaptersSpec(), Ct)).ShouldHaveSingleItem();
+            stored.Kind.ShouldBe(AdapterKind.Shared);
+            stored.SourceHashes.ShouldBe(hashes.Order(StringComparer.Ordinal).ToList());
+            stored.RetireBy.ShouldNotBeNull().ShouldBeGreaterThan(DateTimeOffset.UtcNow.AddDays(13));
+            (await context.Adapters.CountAsync(a => a.Kind == AdapterKind.Own, Ct)).ShouldBe(0);
+        }
+        await using (var acmeContext = Context(connection))
+            (await acmeContext.Adapters.CountAsync(a => a.Kind == AdapterKind.Shared, Ct)).ShouldBe(0);
     }
 
     /// <summary>The tenant's settings (once, own-adapter consent) and 12 kept suggestions with consent plus 2 without, all made up.</summary>
@@ -254,7 +282,7 @@ public abstract class MigrationHarness
     private async Task<string?> ModelForAsync(string connection, string tenant, string user)
     {
         await using var context = Context(connection, tenant);
-        return await new AdapterModelSelector(new EfRepository<AdapterVersion>(context), new EfRepository<AiSettings>(context), new TestTenant(tenant), Opts)
+        return await new AdapterModelSelector(new EfRepository<AdapterVersion>(context), new EfRepository<AiSettings>(context), new TestTenant(tenant), Opts, TimeProvider.System)
             .ModelForAsync("seo", user, Ct);
     }
 

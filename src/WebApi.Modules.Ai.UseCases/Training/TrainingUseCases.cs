@@ -23,11 +23,17 @@ public sealed record DatasetSummary(int Id, string Capability, int Version, stri
     public static string Level(TrainingConsent level) => level == TrainingConsent.Contribute ? "contribute" : "own-adapter";
 }
 
+/// <summary>
+/// An adapter as the API shows it. <see cref="Kind"/>: <c>own</c> or <c>shared</c>; a shared adapter shows how many datasets
+/// (organisations) contributed, never which, and <see cref="RetireBy"/> when a contributor withdrew.
+/// </summary>
 public sealed record AdapterDto(int Id, string Capability, string BaseModel, string ServingModel, int DatasetId, int DatasetVersion, string Status,
-    int RolloutPercent, string? PreviousModel, int? PreviousAdapterId, DateTimeOffset RegisteredAt, DateTimeOffset? PromotedAt, DateTimeOffset? RetiredAt)
+    int RolloutPercent, string? PreviousModel, int? PreviousAdapterId, DateTimeOffset RegisteredAt, DateTimeOffset? PromotedAt, DateTimeOffset? RetiredAt,
+    string Kind = "own", int Contributors = 0, DateTimeOffset? RetireBy = null)
 {
     public static AdapterDto From(AdapterVersion a) => new(a.Id, a.Capability, a.BaseModel, a.ServingModel, a.DatasetId, a.DatasetVersion,
-        a.Status.ToString().ToLowerInvariant(), a.RolloutPercent, a.PreviousModel, a.PreviousAdapterId, a.RegisteredAt, a.PromotedAt, a.RetiredAt);
+        a.Status.ToString().ToLowerInvariant(), a.RolloutPercent, a.PreviousModel, a.PreviousAdapterId, a.RegisteredAt, a.PromotedAt, a.RetiredAt,
+        a.Kind.ToString().ToLowerInvariant(), a.SourceHashes.Count, a.RetireBy);
 }
 
 public static class TrainingRules
@@ -36,6 +42,10 @@ public static class TrainingRules
         capability is { Length: > 0 } && options.Capabilities.Contains(capability, StringComparer.Ordinal)
             ? capability
             : Result<string>.Invalid(new ValidationError(nameof(capability), $"Training is open for: {string.Join(", ", options.Capabilities)}."));
+
+    /// <summary>The consent a tenant needs now for an adapter to serve it: own-adapter, or contribute for a shared one.</summary>
+    public static TrainingConsent ConsentToServe(AdapterVersion adapter) =>
+        adapter.Kind == AdapterKind.Shared ? TrainingConsent.Contribute : TrainingConsent.OwnAdapter;
 
     /// <summary>Consent as the tenant has it now (a revoked consent stops use at once, whatever a record or a dataset says).</summary>
     public static async Task<TrainingConsent> CurrentConsentAsync(IReadRepository<AiSettings> settings, CancellationToken ct) =>
@@ -224,8 +234,12 @@ public sealed class DeleteDatasetHandler(IRepository<TrainingDataset> datasets, 
 
 // ---- adapters -----------------------------------------------------------------------------------------------------------
 
-/// <summary>The body of <c>POST /training/adapters</c>: the trainer's result (a candidate).</summary>
-public sealed record RegisterAdapterRequest(string Capability, int DatasetId, string BaseModel, string ServingModel, string? DatasetHash = null);
+/// <summary>
+/// The body of <c>POST /training/adapters</c>: the trainer's result (a candidate). <see cref="Sources"/> makes it a shared
+/// adapter: the content hashes of every contributing dataset (at least two, this tenant's <see cref="DatasetId"/> among them).
+/// </summary>
+public sealed record RegisterAdapterRequest(string Capability, int DatasetId, string BaseModel, string ServingModel, string? DatasetHash = null,
+    IReadOnlyList<string>? Sources = null);
 
 public sealed record RegisterAdapterCommand(RegisterAdapterRequest Request) : ICommand<Result<AdapterDto>>;
 
@@ -244,13 +258,20 @@ public sealed class RegisterAdapterHandler(IReadRepository<TrainingDataset> data
         if (dataset.ConsentLevel != TrainingConsent.OwnAdapter && dataset.ConsentLevel != TrainingConsent.Contribute)
             return Result<AdapterDto>.Invalid(new ValidationError(nameof(request.DatasetId), "The dataset is not for training."));
         // A tenant's own adapter is trained on that tenant's data: its consent must still allow at least own-adapter.
-        if (await TrainingRules.CurrentConsentAsync(settings, ct) < TrainingConsent.OwnAdapter)
+        var consent = await TrainingRules.CurrentConsentAsync(settings, ct);
+        if (consent < TrainingConsent.OwnAdapter)
             return Result<AdapterDto>.Forbidden("The tenant's training consent is none: no adapter is registered.");
+        // A shared adapter was trained on other tenants' data too: only a tenant that contributes now may have it.
+        if (request.Sources is not null && consent < TrainingConsent.Contribute)
+            return Result<AdapterDto>.Forbidden("A shared adapter is for contributing tenants only: the tenant's training consent is not contribute.");
         if ((await adapters.ListAsync(new AdaptersSpec(), ct)).Any(a => a.ServingModel == request.ServingModel))
             return Result<AdapterDto>.Conflict($"An adapter is already served as '{request.ServingModel}'.");
         try
         {
-            var adapter = AdapterVersion.Register(request.Capability, request.BaseModel, request.ServingModel, dataset, access.UserId ?? "trainer", clock.GetUtcNow());
+            var by = access.UserId ?? "trainer";
+            var adapter = request.Sources is { } sources
+                ? AdapterVersion.RegisterShared(request.Capability, request.BaseModel, request.ServingModel, dataset, sources, by, clock.GetUtcNow())
+                : AdapterVersion.Register(request.Capability, request.BaseModel, request.ServingModel, dataset, by, clock.GetUtcNow());
             await store.AddAsync(adapter, ct);
             return AdapterDto.From(adapter);
         }
@@ -363,8 +384,12 @@ public sealed class PromoteAdapterHandler(IRepository<AdapterVersion> adapters, 
         var adapter = await adapters.FirstOrDefaultAsync(new AdapterByIdSpec(command.AdapterId), ct);
         if (adapter is null) return Result<AdapterDto>.NotFound($"There is no adapter {command.AdapterId}.");
         if (adapter.Status != AdapterStatus.Candidate) return Result<AdapterDto>.Conflict($"The adapter is {adapter.Status.ToString().ToLowerInvariant()}; only a candidate is promoted.");
-        if (await TrainingRules.CurrentConsentAsync(settings, ct) < TrainingConsent.OwnAdapter)
-            return Result<AdapterDto>.Forbidden("The tenant's training consent is none: no adapter serves.");
+        if (await TrainingRules.CurrentConsentAsync(settings, ct) < TrainingRules.ConsentToServe(adapter))
+            return Result<AdapterDto>.Forbidden(adapter.Kind == AdapterKind.Shared
+                ? "A shared adapter serves contributing tenants only: the tenant's training consent is not contribute."
+                : "The tenant's training consent is none: no adapter serves.");
+        if (adapter.RetireBy is not null)
+            return Result<AdapterDto>.Conflict("A contributor withdrew from this shared adapter: promote a version trained without that data.");
         var dataset = await datasets.FirstOrDefaultAsync(new DatasetByIdSpec(adapter.DatasetId), ct);
         if (dataset is null) return Result<AdapterDto>.Conflict("The dataset the adapter was trained on was deleted.");
 
@@ -432,6 +457,44 @@ public sealed class RollbackHandler(IRepository<AdapterVersion> adapters, IOptio
     }
 }
 
+// ---- shared adapters: withdrawal ----------------------------------------------------------------------------------------
+
+/// <summary>The body of <c>POST /training/shared/withdrawals</c>: the content hash of a contributing dataset that is withdrawn.</summary>
+public sealed record WithdrawSourceRequest(string Source);
+
+/// <summary>What a withdrawal did in this tenant: the shared adapters that had the source, and when each stops serving.</summary>
+public sealed record WithdrawalResult(string Source, IReadOnlyList<AdapterDto> Adapters);
+
+/// <summary>
+/// POST /training/shared/withdrawals: a contributor withdrew (its consent fell below contribute, which deletes its contribute
+/// datasets). Every shared adapter of this tenant trained on that dataset gets a deadline, now + <see
+/// cref="TrainingOptions.SharedWithdrawalDays"/> (an earlier deadline stays): it keeps serving until then, so a version trained
+/// without that data can pass the gate and be promoted; past it, it serves no one. The trainer's tool reports withdrawals
+/// (<c>sync-shared</c>); the source names a dataset, never a tenant. Repeating it changes nothing.
+/// </summary>
+public sealed record WithdrawSourceCommand(WithdrawSourceRequest Request) : ICommand<Result<WithdrawalResult>>;
+
+public sealed class WithdrawSourceHandler(IRepository<AdapterVersion> adapters, IOptions<AiOptions> options, TimeProvider clock)
+    : ICommandHandler<WithdrawSourceCommand, Result<WithdrawalResult>>
+{
+    public async ValueTask<Result<WithdrawalResult>> Handle(WithdrawSourceCommand command, CancellationToken ct)
+    {
+        var source = command.Request.Source?.Trim().ToLowerInvariant() ?? "";
+        if (source.Length != 64 || !source.All(char.IsAsciiHexDigit))
+            return Result<WithdrawalResult>.Invalid(new ValidationError(nameof(WithdrawSourceRequest.Source), "A source is a dataset's SHA-256 content hash."));
+        var retireBy = clock.GetUtcNow().AddDays(Math.Max(0, options.Value.Training.SharedWithdrawalDays));
+        var touched = new List<AdapterVersion>();
+        foreach (var adapter in await adapters.ListAsync(new SharedAdaptersSpec(), ct))
+        {
+            if (!adapter.Withdraw(source, retireBy)) continue;
+            await adapters.UpdateAsync(adapter, ct);
+            touched.Add(adapter);
+        }
+
+        return new WithdrawalResult(source, touched.Select(AdapterDto.From).ToList());
+    }
+}
+
 // ---- serving ------------------------------------------------------------------------------------------------------------
 
 /// <summary>Asks which model name serves one user for one capability when an adapter is active (null: the route's own model).</summary>
@@ -443,16 +506,18 @@ public interface IAdapterModelSelector
 /// <summary>
 /// The router's adapter lookup. Only for the capabilities that can be tuned, only while the tenant's consent <i>now</i> allows an
 /// adapter (revoking consent switches the adapter off at once), and sticky per user (see <see cref="AdapterVersion.ModelFor"/>).
+/// A shared adapter serves only while the tenant contributes, and not past a withdrawal deadline (then the route's own model).
 /// </summary>
 public sealed class AdapterModelSelector(IReadRepository<AdapterVersion> adapters, IReadRepository<AiSettings> settings, ITenantContext tenant,
-    IOptions<AiOptions> options) : IAdapterModelSelector
+    IOptions<AiOptions> options, TimeProvider clock) : IAdapterModelSelector
 {
     public async Task<string?> ModelForAsync(string capability, string userId, CancellationToken ct)
     {
         if (tenant.TenantId is not { Length: > 0 } tenantId || !options.Value.Training.Capabilities.Contains(capability, StringComparer.Ordinal)) return null;
         var active = (await adapters.ListAsync(new ActiveAdapterSpec(capability), ct)).FirstOrDefault();
         if (active is null) return null;
-        if (await TrainingRules.CurrentConsentAsync(settings, ct) < TrainingConsent.OwnAdapter) return null;
+        if (await TrainingRules.CurrentConsentAsync(settings, ct) < TrainingRules.ConsentToServe(active)) return null;
+        if (!active.ServesAt(clock.GetUtcNow())) return null;
         return active.ModelFor(tenantId, userId);
     }
 }

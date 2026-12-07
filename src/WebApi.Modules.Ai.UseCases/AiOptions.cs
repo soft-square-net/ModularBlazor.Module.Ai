@@ -112,6 +112,12 @@ public sealed class TrainingOptions
     /// <summary>The share of users a promoted adapter serves first (10, 50 or 100).</summary>
     public int InitialRolloutPercent { get; set; } = 10;
 
+    /// <summary>
+    /// When a contributor withdraws, the shared adapters trained on its data keep serving the other contributors this many days
+    /// at most: time for a version without that data to pass the gate. 0: they stop at once.
+    /// </summary>
+    public int SharedWithdrawalDays { get; set; } = 14;
+
     public GateOptions Gate { get; set; } = new();
 }
 

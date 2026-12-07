@@ -182,6 +182,9 @@ public sealed class AdapterVersionConfiguration : IEntityTypeConfiguration<Adapt
         a.Property(x => x.ServingModel).HasMaxLength(AdapterVersion.ModelLength);
         a.Property(x => x.PreviousModel).HasMaxLength(AdapterVersion.ModelLength);
         a.Property(x => x.Status).HasConversion<int>();
+        a.Property(x => x.Kind).HasConversion<int>();
+        a.Property(x => x.Sources);
+        a.Ignore(x => x.SourceHashes);
         a.Property(x => x.RegisteredBy).HasMaxLength(TrainingDataset.UserIdLength);
         a.HasIndex(x => new { x.TenantId, x.Capability, x.Status });
         a.HasIndex(x => new { x.TenantId, x.ServingModel }).IsUnique();

@@ -55,6 +55,22 @@ $t = 'dotnet run --project training/Ai.Training --'
    then `report --adapter 3 --file .../baseline.json` and `report --adapter 3 --file .../candidate.json`, and `gate --adapter 3`.
 9. The admin promotes (10 % first), widens the rollout, or rolls back.
 
+## A shared adapter
+
+For tenants whose consent is `contribute` (and only them). Set one token per tenant, `AI_TRAINING_TOKEN_<TENANT>` (upper case,
+other characters as `_`: `acme-news` → `AI_TRAINING_TOKEN_ACME_NEWS`); the shared commands take no `--tenant`.
+
+1. `prepare-shared --tenants acme,globex --capability seo --out training/work/shared-seo --api ...`: refuses a tenant that does
+   not contribute or has no contribute dataset; checks each hash; writes one `train.jsonl` and `sources.json` (tenant, dataset,
+   version, hash per source; it stays in the git-ignored work folder).
+2. `train --work training/work/shared-seo ...` as above: with `--run` it also checks every source still contributes.
+3. `publish`, then `register-shared --work training/work/shared-seo --base-model qwen3:4b --api ...`: registers the candidate in
+   every source tenant (serving name `qwen3-4b-seo-shared-<8 hex>` unless `--serving-name`), naming the sources by hash only.
+4. Evaluate and `report` in each tenant (each has its own adapter id); each tenant's admin promotes on its own.
+5. `sync-shared --work training/work/shared-seo --api ...`, regularly: when a source stopped contributing or its dataset is gone,
+   it reports the withdrawal to the other tenants (their shared adapters stop serving after `Ai:Training:SharedWithdrawalDays`)
+   and exits with 3. Prepare again without that tenant and promote the new version before the deadline.
+
 ## Sizes
 
 QLoRA on a 4B model needs about 6–8 GB of GPU memory with short contexts; an 8B model fits 16–24 GB; 14B is tight even on 24 GB.
@@ -62,5 +78,7 @@ Each tenant adapter is one more model load in Ollama, so adapters are for a few 
 
 ## Not tried
 
-The tool's network and file steps are unit-tested only through their pure parts (hash check, examples, run guard, Modelfile).
+The tool's network and file steps are unit-tested only through their pure parts (hash check, examples, run guard, Modelfile,
+the shared steps: token names, the newest contribute dataset, withdrawn sources, the shared serving name). The shared commands
+have not been run against a server.
 No training has run: not on the serving GPU, not anywhere. The Python script was only checked to parse and print its help.

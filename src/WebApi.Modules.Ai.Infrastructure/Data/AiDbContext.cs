@@ -50,6 +50,7 @@ public sealed class AiDbContext(DbContextOptions<AiDbContext> options, ITenantCo
             modelBuilder.Entity<AiFeedback>().Property(x => x.Final).HasColumnType("NCLOB");
             modelBuilder.Entity<FormatProposal>().Property(x => x.ProposedTrees).HasColumnType("NCLOB");
             modelBuilder.Entity<FormatProposal>().Property(x => x.SavedTrees).HasColumnType("NCLOB");
+            modelBuilder.Entity<AdapterVersion>().Property(x => x.Sources).HasColumnType("NCLOB");
 
             // Oracle stores '' as NULL, and "no region rule" is '': the column takes NULL there and reads back as ''.
             modelBuilder.Entity<AiSettings>().Property(x => x.AllowedRegions).IsRequired(false);

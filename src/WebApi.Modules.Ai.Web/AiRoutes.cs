@@ -74,6 +74,7 @@ public sealed class AiRoutes : ICarterModule
         Training.Promote.Map(training);
         Training.Rollout.Map(training);
         Training.Rollback.Map(training);
+        Training.WithdrawSource.Map(training);
 
         var shortcuts = app.MapGroup("/shortcuts").WithTags("Shortcuts").AddEndpointFilter<AiProblemsFilter>();
         Shortcuts.Next.Map(shortcuts);
