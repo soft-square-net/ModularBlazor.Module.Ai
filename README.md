@@ -22,6 +22,7 @@ src/WebApi.Modules.Ai.Client/           typed API client generated from that doc
 src/Module.Ai/                          Blazor client module: the AI settings page (/ai) and the studio's Assistant panel
 tests/      UnitTests (Core, UseCases) and IntegrationTests (EF on SQLite, gate, job store, module unload)
 eval/       the evals: SEO (32 Arabic and 32 English posts with reference values) and page formats (the starter post kinds), and the tool that scores a model (eval/README.md)
+training/   ModularBlazor.Ai.Training: the operator's fine-tuning tool (A6), a .NET command line and the QLoRA script; not part of the module (training/README.md)
 playground/ Aspire AppHost: the platform, Ollama and this module
 ```
 
@@ -440,6 +441,10 @@ adapter), widened to 50 and 100 % by `POST /training/adapters/{id}/rollout`; the
 `POST /training/rollback/seo` is **one action**: the adapter is retired and the capability serves the previous model name again
 (the previous adapter at 100 %, or the base model).
 
+**The training tool** lives in [training/](training/README.md) (`ModularBlazor.Ai.Training`, a .NET command line plus the
+QLoRA script). It prepares chat examples with the module's own SEO prompt, trains only with `--run`, inside the window and with
+consent, writes the Ollama Modelfile, registers the candidate and posts the eval reports. It cannot promote.
+
 **Window.** `Ai:Training:Window` (UTC, `01:00-05:00`) is when the trainer may use the serving GPU; `GET /training/status` says
 whether it is open. Module.Ai starts no training run and pauses nothing.
 
@@ -613,8 +618,7 @@ http://localhost:5080/scalar. Data stays in the Docker volumes `ai-playground-da
 - **Saved and published events.** `IStudioHandle` has no event for them (only `Changed`), so nothing sends those two behavior
   types yet. They need a studio event contract in the platform, proposed separately.
 - **Manager or aggregate views of behavior**, and any use of behavior outside a person's own chips. Not built, by decision.
-- **The training tool itself** (`ModularBlazor.Ai.Training`). A6 builds the Module.Ai side and the contract
-  ([docs/training-interface.md](docs/training-interface.md)); where the tool lives is still to be decided.
+- **A training run.** The tool (`training/`, below) is written but has never trained: no run on any GPU yet.
 - **A shared (`contribute`) adapter.** Contribute datasets are exported per tenant; nothing serves a cross-tenant adapter yet.
 - **Training screens.** Datasets, adapters, the gate and rollback are API only; there is no page for them yet.
 - **Fuller training inputs.** A pair carries the 600-character input summary A4 keeps, not the whole post.

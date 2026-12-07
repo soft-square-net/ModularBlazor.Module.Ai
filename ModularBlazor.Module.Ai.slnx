@@ -14,4 +14,7 @@
   <Folder Name="/eval/">
     <Project Path="eval/Ai.Eval/Ai.Eval.csproj" />
   </Folder>
+  <Folder Name="/training/">
+    <Project Path="training/Ai.Training/Ai.Training.csproj" />
+  </Folder>
 </Solution>

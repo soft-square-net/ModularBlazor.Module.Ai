@@ -1,7 +1,7 @@
 # The training interface (A6)
 
-Module.Ai never trains a model. A separate tool, `ModularBlazor.Ai.Training` (QLoRA, run by the operator in the off-hours
-window on the serving GPU or on another machine), does. This page is the contract between the two: **a dataset manifest
+Module.Ai never trains a model. A separate tool, `ModularBlazor.Ai.Training` ([training/](../training/README.md) in this repo;
+QLoRA, run by the operator in the off-hours window on the serving GPU or on another machine), does. This page is the contract between the two: **a dataset manifest
 in, an adapter and eval reports out.** Everything goes over the module's HTTP API under `/api/ai/training`, as one tenant
 (the usual tenant header and a bearer token).
 

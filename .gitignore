@@ -434,3 +434,8 @@ playground/out/
 
 # The eval's answers and scores (local runs)
 eval/results/
+
+# The training tool's work folders hold tenant data (train.jsonl) and model files: never committed.
+training/work/
+training/**/.venv/
+*.gguf

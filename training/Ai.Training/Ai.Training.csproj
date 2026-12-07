@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    ModularBlazor.Ai.Training: the operator's training tool for Module.Ai's opt-in fine-tuning (A6). Not part of the module and
+    never loaded by the host. It talks to /api/ai/training as one tenant (the ai.train account), turns a dataset into chat
+    examples with the module's own SEO prompt, runs the QLoRA script (training/qlora) only when asked and only in the
+    off-hours window, writes the Ollama Modelfile, registers the adapter and reports eval results. See training/README.md.
+  -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <AssemblyName>ModularBlazor.Ai.Training</AssemblyName>
+    <RootNamespace>ModularBlazor.Ai.Training</RootNamespace>
+    <ModularBlazorPlatformVersion Condition="'$(ModularBlazorPlatformVersion)' == ''">1.0.0-preview.21</ModularBlazorPlatformVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\WebApi.Modules.Ai.UseCases\WebApi.Modules.Ai.UseCases.csproj" />
+    <!-- Host-shared at run time in the platform; a console has no host, so it brings them itself (as the eval does). -->
+    <PackageReference Include="soft.square.net.WebApi.Contracts" Version="$(ModularBlazorPlatformVersion)" />
+    <PackageReference Include="soft.square.net.WebApi.SharedKernel" Version="$(ModularBlazorPlatformVersion)" />
+    <PackageReference Include="Ardalis.Specification" Version="9.3.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The QLoRA script runs next to the tool (bin/.../qlora/train_qlora.py). -->
+    <None Include="..\qlora\*.py;..\qlora\requirements.txt" LinkBase="qlora" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="soft.square.net.WebApi.Modules.Ai.UnitTests" />
+  </ItemGroup>
+
+</Project>
