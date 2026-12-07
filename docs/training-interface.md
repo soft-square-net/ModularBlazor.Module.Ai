@@ -10,7 +10,7 @@ in, an adapter and eval reports out.** Everything goes over the module's HTTP AP
 | Permission | Holder | Routes |
 | --- | --- | --- |
 | `ai.train` | the trainer's service account | `GET status`, `GET datasets`, `GET datasets/{id}/manifest`, `GET datasets/{id}/data`, `POST adapters`, `GET adapters`, `POST adapters/{id}/eval`, `GET adapters/{id}/gate` |
-| `ai.configure` | the tenant's AI admin | `POST datasets`, `DELETE datasets/{id}`, `POST adapters/{id}/promote`, `POST adapters/{id}/rollout`, `POST rollback/{capability}` |
+| `ai.configure` | the tenant's AI admin | `POST datasets`, `DELETE datasets/{id}`, `POST adapters/{id}/promote`, `POST adapters/{id}/rollout`, `POST rollback/{capability}`; it also reads `GET status`, `GET datasets`, `GET datasets/{id}/manifest`, `GET adapters` and `GET adapters/{id}/gate` (the training page, `/ai/training`), never the pairs |
 
 The trainer can prepare a candidate and report its scores; only the tenant's admin can make it serve, and only through the gate.
 

@@ -54,3 +54,9 @@
 .ai-input { width: 100%; box-sizing: border-box; padding: 4px 6px; font: inherit; font-size: .8rem; color: inherit; background: transparent; border: 1px solid var(--mud-palette-lines-inputs); border-radius: 4px; }
 textarea.ai-input { resize: vertical; }
 .ai-finding { margin-bottom: 8px; padding-bottom: 6px; border-bottom: 1px dashed var(--mud-palette-lines-default); list-style: none; }
+
+/* A6: the training page */
+.ai-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0 0 12px; }
+.ai-facts dt { font-weight: 600; color: var(--mud-palette-text-secondary); }
+.ai-facts dd { margin: 0; }
+.ai-manifest { max-height: 24em; direction: ltr; text-align: left; }

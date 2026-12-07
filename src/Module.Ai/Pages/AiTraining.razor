@@ -1,0 +1,485 @@
+@page "/ai/training"
+@inherits AiPageBase
+@inject Microsoft.JSInterop.IJSRuntime JS
+
+@*
+  The tenant admin's view of opt-in fine-tuning (A6, ai.configure; the training account's ai.train can read it too):
+  - the status: the tenant's consent, the off-hours window, and per capability how many pairs could be exported and what serves now;
+  - datasets: export the next immutable version from the kept feedback (only records whose consent allowed it), read its manifest,
+    delete one no adapter uses;
+  - adapters: what the training tool registered, its gate (baseline versus candidate, per culture), promote a candidate that passed,
+    widen the rollout (10, 50, 100 percent of jobs, sticky per user), and roll back in one action.
+  Nothing here starts a training run: the training tool does that, off-hours, on the operator's machine.
+*@
+
+<PageHeader Title="@L["Assistant training"]" />
+
+<div class="mud-container ai-page">
+  <header class="ai-header">
+    <p class="mud-typography mud-typography-body1 ai-muted">
+      @L["Teach this organisation's own model from the suggestions editors kept. Only feedback whose consent allowed it is exported, and a new model serves only after it passes the gate."]
+    </p>
+  </header>
+
+  @if (Error is not null)
+  {
+    <p class="mud-typography mud-typography-body2 ai-error" role="alert">@Error</p>
+  }
+
+  @if (_status is not null)
+  {
+    <section class="mud-paper mud-elevation-1 ai-card" aria-labelledby="ai-training-status">
+      <div class="ai-card-head">
+        <h2 id="ai-training-status" class="mud-typography mud-typography-h6">@L["Status"]</h2>
+        <button type="button" class="mud-button-root mud-button-text mud-button-primary mud-button-small" disabled="@Busy" @onclick="LoadAsync">@L["Refresh"]</button>
+      </div>
+      <dl class="ai-facts">
+        <dt>@L["Consent"]</dt>
+        <dd>@ConsentName(_status.Consent) <a href="ai">@L["Change"]</a></dd>
+        <dt>@L["Training window (UTC)"]</dt>
+        <dd>@_status.Window · <span class="@(_status.WindowOpen ? "ai-ok" : "ai-muted")">@(_status.WindowOpen ? L["open now"] : L["closed now"])</span></dd>
+      </dl>
+      @if (_status.Consent == "none")
+      {
+        <p class="mud-typography mud-typography-body2 ai-muted" role="status">
+          @L["Training is off: the organisation's consent is “examples in prompts only”. Nothing is exported and no adapter serves."]
+        </p>
+      }
+      <div class="ai-table-wrap">
+        <table class="ai-table">
+          <thead><tr><th>@L["Capability"]</th><th class="ai-num">@L["Pairs ready"]</th><th class="ai-num">@L["Needed"]</th><th class="ai-num">@L["Datasets"]</th><th>@L["Serving"]</th></tr></thead>
+          <tbody>
+            @foreach (var c in _status.Capabilities)
+            {
+              <tr>
+                <td>@CapabilityName(c.Capability)</td>
+                <td class="ai-num">@c.EligiblePairs.ToString("N0")</td>
+                <td class="ai-num">@c.MinPairs.ToString("N0")</td>
+                <td class="ai-num">@c.Datasets</td>
+                <td>
+                  @if (c.Active is { } a)
+                  {
+                    <span>@a.ServingModel</span> <span class="ai-muted ai-small">@L["{0}% of jobs", a.RolloutPercent]</span>
+                  }
+                  else
+                  {
+                    <span class="ai-muted">@L["the base model"]</span>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="mud-paper mud-elevation-1 ai-card" aria-labelledby="ai-training-datasets">
+      <h2 id="ai-training-datasets" class="mud-typography mud-typography-h6">@L["Datasets"]</h2>
+      @if (_canConfigure)
+      {
+        <form class="ai-subcard ai-form" @onsubmit="CreateDatasetAsync" @onsubmit:preventDefault>
+          <div class="ai-grid">
+            <div class="mud-input-control ai-inline">
+              <label class="mud-input-label" for="ai-ds-capability">@L["Capability"]</label>
+              <div class="mud-input-wrapper mud-input-wrapper--dense">
+                <select id="ai-ds-capability" class="mud-input-slot ai-select" @bind="_new.Capability">
+                  @foreach (var c in _status.Capabilities)
+                  {
+                    <option value="@c.Capability">@CapabilityName(c.Capability)</option>
+                  }
+                </select>
+              </div>
+            </div>
+            <div class="mud-input-control ai-inline">
+              <label class="mud-input-label" for="ai-ds-level">@L["Consent level"]</label>
+              <div class="mud-input-wrapper mud-input-wrapper--dense">
+                <select id="ai-ds-level" class="mud-input-slot ai-select" @bind="_new.Level">
+                  <option value="own-adapter">@L["This organisation's own adapter"]</option>
+                  <option value="contribute" disabled="@(_status.Consent != "contribute")">@L["Shared training"]</option>
+                </select>
+              </div>
+            </div>
+            <div class="mud-input-control ai-inline">
+              <label class="mud-input-label" for="ai-ds-cultures">@L["Languages"]</label>
+              <div class="mud-input-wrapper mud-input-wrapper--dense">
+                <input id="ai-ds-cultures" class="mud-input-slot" @bind="_new.Cultures" maxlength="100" placeholder="ar, en" />
+              </div>
+              <div class="mud-input-helper-text">@L["Comma-separated. Empty: all."]</div>
+            </div>
+            <div class="mud-input-control ai-inline">
+              <label class="mud-input-label" for="ai-ds-kind">@L["Post kind"]</label>
+              <div class="mud-input-wrapper mud-input-wrapper--dense">
+                <input id="ai-ds-kind" class="mud-input-slot" @bind="_new.PostKind" maxlength="100" placeholder="post.news" />
+              </div>
+            </div>
+            <div class="mud-input-control ai-inline">
+              <label class="mud-input-label" for="ai-ds-from">@L["From"]</label>
+              <div class="mud-input-wrapper mud-input-wrapper--dense">
+                <input id="ai-ds-from" type="date" class="mud-input-slot" @bind="_new.From" />
+              </div>
+            </div>
+            <div class="mud-input-control ai-inline">
+              <label class="mud-input-label" for="ai-ds-to">@L["To"]</label>
+              <div class="mud-input-wrapper mud-input-wrapper--dense">
+                <input id="ai-ds-to" type="date" class="mud-input-slot" @bind="_new.To" />
+              </div>
+            </div>
+          </div>
+          <div class="ai-row-actions">
+            <label class="ai-check"><input type="checkbox" @bind="_new.Accepted" /><span>@L["Accepted as suggested"]</span></label>
+            <label class="ai-check"><input type="checkbox" @bind="_new.Edited" /><span>@L["Accepted after editing"]</span></label>
+            <label class="ai-check"><input type="checkbox" @bind="_new.IncludeExternal" /><span>@L["Include answers from external providers"]</span></label>
+          </div>
+          <div class="ai-row-actions">
+            <button type="submit" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" disabled="@(Busy || _status.Consent == "none")">
+              @L["Export a new dataset"]
+            </button>
+            <span class="ai-small ai-muted">@L["Each export is a new, unchangeable version. Records with personal data are left out whole, duplicates once."]</span>
+          </div>
+        </form>
+      }
+
+      @if (_datasets.Count == 0)
+      {
+        <p class="ai-small ai-muted">@L["No datasets yet."]</p>
+      }
+      else
+      {
+        <div class="ai-table-wrap">
+          <table class="ai-table">
+            <thead><tr><th>@L["Capability"]</th><th class="ai-num">@L["Version"]</th><th>@L["Consent level"]</th><th class="ai-num">@L["Pairs"]</th><th>@L["Hash"]</th><th>@L["Created"]</th><th></th></tr></thead>
+            <tbody>
+              @foreach (var d in _datasets)
+              {
+                <tr>
+                  <td>@CapabilityName(d.Capability)</td>
+                  <td class="ai-num">v@(d.Version)</td>
+                  <td>@ConsentName(d.ConsentLevel)</td>
+                  <td class="ai-num">@d.RecordCount.ToString("N0")</td>
+                  <td><code title="@d.ContentHash">@d.ContentHash[..Math.Min(12, d.ContentHash.Length)]</code></td>
+                  <td>@When(d.CreatedAt) <span class="ai-muted ai-small">@d.CreatedBy</span></td>
+                  <td class="ai-cell-actions">
+                    <button type="button" class="mud-button-root mud-button-text mud-button-primary mud-button-small" disabled="@Busy" @onclick="() => ManifestAsync(d)">
+                      @(_manifestOf == d.Id ? L["Hide manifest"] : L["Manifest"])
+                    </button>
+                    @if (_canConfigure)
+                    {
+                      <button type="button" class="mud-button-root mud-button-text mud-button-error mud-button-small" disabled="@(Busy || InUse(d))"
+                              title="@(InUse(d) ? L["An adapter trained on it is still registered."].Value : null)" @onclick="() => DeleteDatasetAsync(d)">
+                        @L["Delete"]
+                      </button>
+                    }
+                  </td>
+                </tr>
+                @if (_manifestOf == d.Id && _manifest is not null)
+                {
+                  <tr><td colspan="7"><pre class="ai-stream ai-manifest" aria-label="@L["Manifest"]">@_manifest</pre></td></tr>
+                }
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </section>
+
+    <section class="mud-paper mud-elevation-1 ai-card" aria-labelledby="ai-training-adapters">
+      <h2 id="ai-training-adapters" class="mud-typography mud-typography-h6">@L["Adapters"]</h2>
+      <p class="ai-small ai-muted">
+        @L["The training tool registers each adapter it makes and reports its eval results. A candidate is promoted only when it is at least as good as the base model in every language: schema and length pass rates, keyword F1 at least {0} higher, and no more than {1} times slower.", _gainText, _p95Text]
+      </p>
+      @if (_adapters.Count == 0)
+      {
+        <p class="ai-small ai-muted">@L["No adapters registered yet."]</p>
+      }
+      else
+      {
+        <div class="ai-table-wrap">
+          <table class="ai-table">
+            <thead><tr><th>@L["Serving name"]</th><th>@L["Base model"]</th><th class="ai-num">@L["Dataset"]</th><th>@L["State"]</th><th class="ai-num">@L["Rollout"]</th><th>@L["Registered"]</th><th></th></tr></thead>
+            <tbody>
+              @foreach (var a in _adapters)
+              {
+                <tr>
+                  <td><code>@a.ServingModel</code> <span class="ai-muted ai-small">@CapabilityName(a.Capability)</span></td>
+                  <td>@a.BaseModel</td>
+                  <td class="ai-num">v@(a.DatasetVersion)</td>
+                  <td><span class="@StateClass(a.Status)">@StateName(a.Status)</span></td>
+                  <td class="ai-num">@(a.Status == "active" ? $"{a.RolloutPercent}%" : "")</td>
+                  <td>@When(a.RegisteredAt)</td>
+                  <td class="ai-cell-actions">
+                    @if (a.Status == "candidate")
+                    {
+                      <button type="button" class="mud-button-root mud-button-text mud-button-primary mud-button-small" disabled="@Busy" @onclick="() => GateAsync(a)">@L["Check the gate"]</button>
+                      @if (_canConfigure)
+                      {
+                        <button type="button" class="mud-button-root mud-button-filled mud-button-primary mud-button-small"
+                                disabled="@(Busy || !(_gates.TryGetValue(a.Id, out var g) && g.Passed))" @onclick="() => PromoteAsync(a)">
+                          @L["Promote"]
+                        </button>
+                      }
+                    }
+                    else if (a.Status == "active" && _canConfigure)
+                    {
+                      @foreach (var step in Steps.Where(s => s > a.RolloutPercent))
+                      {
+                        <button type="button" class="mud-button-root mud-button-outlined mud-button-primary mud-button-small" disabled="@Busy" @onclick="() => RolloutAsync(a, step)">
+                          @L["{0}%", step]
+                        </button>
+                      }
+                      <button type="button" class="mud-button-root mud-button-outlined mud-button-error mud-button-small" disabled="@Busy" @onclick="() => RollbackAsync(a)">
+                        @L["Roll back"]
+                      </button>
+                    }
+                  </td>
+                </tr>
+                @if (_gates.TryGetValue(a.Id, out var gate) && a.Status == "candidate")
+                {
+                  <tr>
+                    <td colspan="7">
+                      @if (gate.Passed)
+                      {
+                        <p class="ai-ok ai-small" role="status">@L["Passed the gate against {0}.", gate.BaselineModel]</p>
+                      }
+                      else
+                      {
+                        <p class="ai-error ai-small" role="status">@L["Not promotable against {0}:", gate.BaselineModel]</p>
+                        <ul class="ai-issues ai-small">
+                          @foreach (var f in gate.Failures)
+                          {
+                            <li>@f</li>
+                          }
+                        </ul>
+                      }
+                    </td>
+                  </tr>
+                }
+              }
+            </tbody>
+          </table>
+        </div>
+        <p class="mud-typography mud-typography-caption ai-muted">
+          @L["Rollout counts jobs, and each person keeps the same model while it widens. Roll back retires the serving adapter and puts back the model that served before it."]
+        </p>
+      }
+    </section>
+  }
+</div>
+
+@code {
+  private static readonly int[] Steps = [10, 50, 100];
+
+  private TrainingStatus? _status;
+  private List<DatasetSummary> _datasets = [];
+  private List<AdapterDto> _adapters = [];
+  private readonly Dictionary<int, GateView> _gates = [];
+  private int? _manifestOf;
+  private string? _manifest;
+  private bool _canConfigure = true;
+  private NewDataset _new = new();
+
+  // The gate's thresholds as the module documents them (the server's AiOptions decide; these are only the page's words).
+  private const string _gainText = "0.03";
+  private const string _p95Text = "1.5";
+
+  private sealed class NewDataset
+  {
+    public string Capability { get; set; } = "seo";
+    public string Level { get; set; } = "own-adapter";
+    public string? Cultures { get; set; }
+    public string? PostKind { get; set; }
+    public DateTime? From { get; set; }
+    public DateTime? To { get; set; }
+    public bool Accepted { get; set; } = true;
+    public bool Edited { get; set; } = true;
+    public bool IncludeExternal { get; set; }
+  }
+
+  protected override async Task OnAfterRenderAsync(bool firstRender)
+  {
+    if (firstRender) await LoadAsync();
+  }
+
+  private async Task LoadAsync()
+  {
+    await RunAsync(async () =>
+    {
+      _status = await Api.TrainingStatusAsync();
+      _datasets = [.. await Api.ListDatasetsAsync()];
+      _adapters = [.. await Api.ListAdaptersAsync()];
+      if (_status.Capabilities.Count > 0 && !_status.Capabilities.Any(c => c.Capability == _new.Capability))
+        _new.Capability = _status.Capabilities[0].Capability;
+    });
+
+    // The training account (ai.train without ai.configure) reads this page too; the admin actions are not for it.
+    if (_status is not null)
+      _canConfigure = await CanConfigureAsync();
+  }
+
+  /// <summary>ai.configure is what the settings page needs: a 403 there means the actions here would be refused as well.</summary>
+  private async Task<bool> CanConfigureAsync()
+  {
+    try
+    {
+      await Api.GetSettingsAsync();
+      return true;
+    }
+    catch (AiApiException ex) when (ex.StatusCode == 403)
+    {
+      return false;
+    }
+    catch
+    {
+      return true; // let the server answer each action
+    }
+  }
+
+  private bool InUse(DatasetSummary d) => _adapters.Any(a => a.DatasetId == d.Id && a.Status != "retired");
+
+  private async Task CreateDatasetAsync()
+  {
+    var dispositions = new List<string>();
+    if (_new.Accepted) dispositions.Add("accepted");
+    if (_new.Edited) dispositions.Add("edited");
+    if (dispositions.Count == 0)
+    {
+      Error = L["Choose at least one kind of kept suggestion."];
+      return;
+    }
+
+    var request = new CreateDatasetRequest
+    {
+      Capability = _new.Capability,
+      Level = _new.Level,
+      Cultures = Split(_new.Cultures),
+      PostKind = string.IsNullOrWhiteSpace(_new.PostKind) ? null : _new.PostKind.Trim(),
+      From = _new.From is { } from ? new DateTimeOffset(DateTime.SpecifyKind(from.Date, DateTimeKind.Utc)) : null,
+      To = _new.To is { } to ? new DateTimeOffset(DateTime.SpecifyKind(to.Date.AddDays(1), DateTimeKind.Utc)) : null,
+      Dispositions = dispositions,
+      IncludeExternal = _new.IncludeExternal,
+    };
+    await RunAsync(async () =>
+    {
+      var created = await Api.CreateDatasetAsync(request);
+      await MudTail.ToastAsync(L["Dataset v{0} exported: {1} pairs.", created.Version, created.RecordCount], "success");
+    }, LoadAsync);
+  }
+
+  private static List<string>? Split(string? text)
+  {
+    var parts = (text ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    return parts.Length == 0 ? null : [.. parts];
+  }
+
+  private async Task ManifestAsync(DatasetSummary d)
+  {
+    if (_manifestOf == d.Id)
+    {
+      _manifestOf = null;
+      _manifest = null;
+      return;
+    }
+
+    await RunAsync(async () =>
+    {
+      // The manifest is plain JSON text (the typed client does not read text bodies): ask the same HttpClient directly.
+      using var response = await HttpClients.CreateClient(HttpClientNames.WebApi).GetAsync($"api/ai/training/datasets/{d.Id}/manifest");
+      var body = await response.Content.ReadAsStringAsync();
+      if (!response.IsSuccessStatusCode)
+        throw new AiApiException("The manifest could not be read.", (int)response.StatusCode, body, new Dictionary<string, IEnumerable<string>>(), null);
+      _manifest = Pretty(body);
+      _manifestOf = d.Id;
+    });
+  }
+
+  private static string Pretty(string json)
+  {
+    try
+    {
+      using var doc = System.Text.Json.JsonDocument.Parse(json);
+      return System.Text.Json.JsonSerializer.Serialize(doc.RootElement, new System.Text.Json.JsonSerializerOptions
+      {
+        WriteIndented = true,
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+      });
+    }
+    catch (System.Text.Json.JsonException)
+    {
+      return json;
+    }
+  }
+
+  private async Task DeleteDatasetAsync(DatasetSummary d)
+  {
+    if (!await JS.InvokeAsync<bool>("confirm", L["Delete dataset v{0} of {1}? This cannot be undone.", d.Version, CapabilityName(d.Capability)].Value)) return;
+    await RunAsync(async () =>
+    {
+      await Api.DeleteDatasetAsync(d.Id);
+      if (_manifestOf == d.Id) { _manifestOf = null; _manifest = null; }
+      await MudTail.ToastAsync(L["Deleted."], "success");
+    }, LoadAsync);
+  }
+
+  private Task GateAsync(AdapterDto a) => RunAsync(async () => _gates[a.Id] = await Api.AdapterGateAsync(a.Id));
+
+  private async Task PromoteAsync(AdapterDto a)
+  {
+    var current = _adapters.FirstOrDefault(x => x.Capability == a.Capability && x.Status == "active");
+    var question = current is null
+        ? L["Promote {0}? It starts serving {1}% of {2} jobs.", a.ServingModel, Steps[0], CapabilityName(a.Capability)]
+        : L["Promote {0}? It replaces {1} and starts at {2}% of {3} jobs.", a.ServingModel, current.ServingModel, Steps[0], CapabilityName(a.Capability)];
+    if (!await JS.InvokeAsync<bool>("confirm", question.Value)) return;
+    await RunAsync(async () =>
+    {
+      var promoted = await Api.PromoteAdapterAsync(a.Id);
+      _gates.Remove(a.Id);
+      await MudTail.ToastAsync(L["{0} is serving {1}% of jobs.", promoted.ServingModel, promoted.RolloutPercent], "success");
+    }, LoadAsync);
+  }
+
+  private Task RolloutAsync(AdapterDto a, int percent) => RunAsync(async () =>
+  {
+    var changed = await Api.SetRolloutAsync(a.Id, new RolloutChange { Percent = percent });
+    await MudTail.ToastAsync(L["{0} is serving {1}% of jobs.", changed.ServingModel, changed.RolloutPercent], "success");
+  }, LoadAsync);
+
+  private async Task RollbackAsync(AdapterDto a)
+  {
+    var back = a.PreviousModel ?? L["the base model"].Value;
+    if (!await JS.InvokeAsync<bool>("confirm", L["Roll back {0}? {1} serves {2} again, for every job.", a.ServingModel, back, CapabilityName(a.Capability)].Value)) return;
+    await RunAsync(async () =>
+    {
+      var result = await Api.RollbackAdapterAsync(a.Capability);
+      await MudTail.ToastAsync(L["Rolled back: {0} serves {1}.", result.ServingModel ?? L["the base model"].Value, CapabilityName(a.Capability)], "success");
+    }, LoadAsync);
+  }
+
+  private string ConsentName(string? consent) => consent switch
+  {
+    "own-adapter" => L["This organisation's own adapter"],
+    "contribute" => L["Shared training"],
+    _ => L["Examples in prompts only"],
+  };
+
+  private string CapabilityName(string capability) => capability switch
+  {
+    "seo" => L["SEO suggestions"],
+    "compose" => L["Writing"],
+    "keywords" => L["Keywords"],
+    _ => capability,
+  };
+
+  private string StateName(string state) => state switch
+  {
+    "candidate" => L["Candidate"],
+    "active" => L["Serving"],
+    "retired" => L["Retired"],
+    _ => state,
+  };
+
+  private static string StateClass(string state) => state switch
+  {
+    "active" => "ai-ok",
+    "retired" => "ai-muted",
+    _ => "",
+  };
+}

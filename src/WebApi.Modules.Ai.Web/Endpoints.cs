@@ -665,7 +665,7 @@ namespace soft.square.net.WebApi.Modules.Ai.Web.Training
     {
         public static RouteHandlerBuilder Map(IEndpointRouteBuilder group) =>
             group.MapGet("/status", HandleAsync)
-                .RequirePermission(AiPermissions.Train)
+                .RequirePermission(AiPermissions.Train, AiPermissions.Configure)
                 .WithName("Ai_TrainingStatus")
                 .WithSummary("The training window, the tenant's consent and what could be trained.");
 
@@ -690,7 +690,7 @@ namespace soft.square.net.WebApi.Modules.Ai.Web.Training
     {
         public static RouteHandlerBuilder Map(IEndpointRouteBuilder group) =>
             group.MapGet("/datasets", HandleAsync)
-                .RequirePermission(AiPermissions.Train)
+                .RequirePermission(AiPermissions.Train, AiPermissions.Configure)
                 .WithName("Ai_ListDatasets")
                 .WithSummary("The tenant's dataset versions, newest first.");
 
@@ -704,7 +704,7 @@ namespace soft.square.net.WebApi.Modules.Ai.Web.Training
     {
         public static RouteHandlerBuilder Map(IEndpointRouteBuilder group) =>
             group.MapGet("/datasets/{id:int}/manifest", HandleAsync)
-                .RequirePermission(AiPermissions.Train)
+                .RequirePermission(AiPermissions.Train, AiPermissions.Configure)
                 .WithName("Ai_DatasetManifest")
                 .WithSummary("A dataset's manifest (JSON).");
 
@@ -760,7 +760,7 @@ namespace soft.square.net.WebApi.Modules.Ai.Web.Training
     {
         public static RouteHandlerBuilder Map(IEndpointRouteBuilder group) =>
             group.MapGet("/adapters", HandleAsync)
-                .RequirePermission(AiPermissions.Train)
+                .RequirePermission(AiPermissions.Train, AiPermissions.Configure)
                 .WithName("Ai_ListAdapters")
                 .WithSummary("The tenant's adapters, newest first.");
 
@@ -787,7 +787,7 @@ namespace soft.square.net.WebApi.Modules.Ai.Web.Training
     {
         public static RouteHandlerBuilder Map(IEndpointRouteBuilder group) =>
             group.MapGet("/adapters/{id:int}/gate", HandleAsync)
-                .RequirePermission(AiPermissions.Train)
+                .RequirePermission(AiPermissions.Train, AiPermissions.Configure)
                 .WithName("Ai_AdapterGate")
                 .WithSummary("The promotion gate's verdict for an adapter.");
 
