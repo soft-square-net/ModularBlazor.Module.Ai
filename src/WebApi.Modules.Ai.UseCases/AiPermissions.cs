@@ -18,11 +18,15 @@ public static class AiPermissions
     /// <summary>See the tenant's opt-in behavior statistics (A5).</summary>
     public const string BehaviorRead = "ai.behavior.read";
 
+    /// <summary>The trainer's account (A6): reads datasets, registers adapters and reports eval results. Promotion is <see cref="Configure"/>'s.</summary>
+    public const string Train = "ai.train";
+
     public static IReadOnlyList<PermissionDefinition> All { get; } =
     [
         new(Use, "Ask the assistant for suggestions."),
         new(Escalate, "Send a request to an external provider on purpose, where the tenant's policy allows it."),
         new(Configure, "Manage AI providers, API keys, policies and the budget, and see usage."),
-        new(BehaviorRead, "See the tenant's opt-in studio behavior statistics.")
+        new(BehaviorRead, "See the tenant's opt-in studio behavior statistics."),
+        new(Train, "The training tool: read datasets and the training window, register adapters and report eval results.")
     ];
 }

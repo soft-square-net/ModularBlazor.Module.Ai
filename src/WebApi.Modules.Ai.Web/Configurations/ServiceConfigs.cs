@@ -2,6 +2,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using soft.square.net.WebApi.Modules.Ai.Infrastructure;
 using soft.square.net.WebApi.Contracts.Keywords;
+using soft.square.net.WebApi.Modules.Ai.UseCases.Training;
 using soft.square.net.WebApi.Modules.Ai.UseCases;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Analysis;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Compose;
@@ -30,6 +31,7 @@ public static class ServiceConfigs
         services.AddInfrastructureServices();
 
         services.AddScoped<AiRouter>();
+        services.AddScoped<IAdapterModelSelector, AdapterModelSelector>();
         services.AddScoped<JobStarter>();
         services.AddScoped<IAiCapability, SeoCapability>();
         services.AddScoped<IAiCapability, KeywordsCapability>();

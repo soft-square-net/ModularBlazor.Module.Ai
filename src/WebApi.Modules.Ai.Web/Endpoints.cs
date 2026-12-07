@@ -15,6 +15,7 @@ using soft.square.net.WebApi.Modules.Ai.UseCases.Providers;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Seo;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Settings;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Usage;
+using soft.square.net.WebApi.Modules.Ai.UseCases.Training;
 
 namespace soft.square.net.WebApi.Modules.Ai.Web.Seo
 {
@@ -650,5 +651,188 @@ namespace soft.square.net.WebApi.Modules.Ai.Web.Shortcuts
         private static async Task<Results<Ok<NextShortcuts>, ProblemHttpResult>> HandleAsync(HttpContext context, ITenantContext tenant, ISender sender,
             CancellationToken ct, [FromQuery] string? postKind = null, [FromQuery] string? view = null) =>
             (await sender.Send(new GetNextShortcutsQuery(postKind, view, Caller.From(context, tenant)), ct)).ToOkResult();
+    }
+}
+
+namespace soft.square.net.WebApi.Modules.Ai.Web.Training
+{
+    // The interface between Module.Ai and the training tool (docs/training-interface.md): the trainer reads the status, a dataset's
+    // manifest and pairs, then registers the adapter it made and reports eval results. The tenant admin makes datasets, promotes,
+    // widens the rollout and rolls back. Nothing here starts a training run.
+
+    /// <summary>GET /training/status: the off-hours window, the tenant's consent, what could be trained, what serves now.</summary>
+    public sealed class Status : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder group) =>
+            group.MapGet("/status", HandleAsync)
+                .RequirePermission(AiPermissions.Train)
+                .WithName("Ai_TrainingStatus")
+                .WithSummary("The training window, the tenant's consent and what could be trained.");
+
+        private static async Task<Results<Ok<TrainingStatus>, ProblemHttpResult>> HandleAsync(ISender sender, CancellationToken ct) =>
+            (await sender.Send(new GetTrainingStatusQuery(), ct)).ToOkResult();
+    }
+
+    /// <summary>POST /training/datasets: make the next dataset version from the tenant's feedback (only records whose consent allowed it).</summary>
+    public sealed class CreateDataset : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder group) =>
+            group.MapPost("/datasets", HandleAsync)
+                .RequirePermission(AiPermissions.Configure)
+                .WithName("Ai_CreateDataset")
+                .WithSummary("Export the tenant's feedback as a new, immutable dataset version.");
+
+        private static async Task<Results<Created<DatasetSummary>, ProblemHttpResult>> HandleAsync(CreateDatasetRequest request, ISender sender, CancellationToken ct) =>
+            (await sender.Send(new CreateDatasetCommand(request), ct)).ToCreatedResult(d => $"datasets/{d.Id}");
+    }
+
+    public sealed class ListDatasets : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder group) =>
+            group.MapGet("/datasets", HandleAsync)
+                .RequirePermission(AiPermissions.Train)
+                .WithName("Ai_ListDatasets")
+                .WithSummary("The tenant's dataset versions, newest first.");
+
+        private static async Task<Results<Ok<IReadOnlyList<DatasetSummary>>, ProblemHttpResult>> HandleAsync(ISender sender, CancellationToken ct,
+            [FromQuery] string? capability = null) =>
+            (await sender.Send(new ListDatasetsQuery(capability), ct)).ToOkResult();
+    }
+
+    /// <summary>GET /training/datasets/{id}/manifest: the manifest (JSON).</summary>
+    public sealed class DatasetManifest : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder group) =>
+            group.MapGet("/datasets/{id:int}/manifest", HandleAsync)
+                .RequirePermission(AiPermissions.Train)
+                .WithName("Ai_DatasetManifest")
+                .WithSummary("A dataset's manifest (JSON).");
+
+        private static async Task<Results<ContentHttpResult, ProblemHttpResult>> HandleAsync(int id, ISender sender, CancellationToken ct)
+        {
+            var result = await sender.Send(new GetDatasetPartQuery(id, Data: false), ct);
+            return result.IsSuccess ? TypedResults.Text(result.Value, "application/json") : result.ToProblem();
+        }
+    }
+
+    /// <summary>GET /training/datasets/{id}/data: the pairs (JSON lines); refused when the tenant's consent no longer allows it.</summary>
+    public sealed class DatasetData : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder group) =>
+            group.MapGet("/datasets/{id:int}/data", HandleAsync)
+                .RequirePermission(AiPermissions.Train)
+                .WithName("Ai_DatasetData")
+                .WithSummary("A dataset's pairs (JSON lines).");
+
+        private static async Task<Results<ContentHttpResult, ProblemHttpResult>> HandleAsync(int id, ISender sender, CancellationToken ct)
+        {
+            var result = await sender.Send(new GetDatasetPartQuery(id, Data: true), ct);
+            return result.IsSuccess ? TypedResults.Text(result.Value, "application/x-ndjson") : result.ToProblem();
+        }
+    }
+
+    public sealed class DeleteDataset : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder group) =>
+            group.MapDelete("/datasets/{id:int}", HandleAsync)
+                .RequirePermission(AiPermissions.Configure)
+                .WithName("Ai_DeleteDataset")
+                .WithSummary("Delete a dataset (refused while a candidate or active adapter was trained on it).");
+
+        private static async Task<Results<NoContent, ProblemHttpResult>> HandleAsync(int id, ISender sender, CancellationToken ct) =>
+            (await sender.Send(new DeleteDatasetCommand(id), ct)).ToNoContentResult();
+    }
+
+    /// <summary>POST /training/adapters: the trainer registers the adapter it made (a candidate, serving nobody).</summary>
+    public sealed class RegisterAdapter : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder group) =>
+            group.MapPost("/adapters", HandleAsync)
+                .RequirePermission(AiPermissions.Train)
+                .WithName("Ai_RegisterAdapter")
+                .WithSummary("Register a trained adapter as a candidate.");
+
+        private static async Task<Results<Created<AdapterDto>, ProblemHttpResult>> HandleAsync(RegisterAdapterRequest request, ISender sender, CancellationToken ct) =>
+            (await sender.Send(new RegisterAdapterCommand(request), ct)).ToCreatedResult(a => $"adapters/{a.Id}");
+    }
+
+    public sealed class ListAdapters : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder group) =>
+            group.MapGet("/adapters", HandleAsync)
+                .RequirePermission(AiPermissions.Train)
+                .WithName("Ai_ListAdapters")
+                .WithSummary("The tenant's adapters, newest first.");
+
+        private static async Task<Results<Ok<IReadOnlyList<AdapterDto>>, ProblemHttpResult>> HandleAsync(ISender sender, CancellationToken ct,
+            [FromQuery] string? capability = null) =>
+            (await sender.Send(new ListAdaptersQuery(capability), ct)).ToOkResult();
+    }
+
+    /// <summary>POST /training/adapters/{id}/eval: report one model's scores on the fixed eval set (baseline or candidate).</summary>
+    public sealed class ReportEval : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder group) =>
+            group.MapPost("/adapters/{id:int}/eval", HandleAsync)
+                .RequirePermission(AiPermissions.Train)
+                .WithName("Ai_ReportEval")
+                .WithSummary("Report eval scores for an adapter or the model it would replace.");
+
+        private static async Task<Results<Created<EvalReportDto>, ProblemHttpResult>> HandleAsync(int id, EvalReportRequest request, ISender sender, CancellationToken ct) =>
+            (await sender.Send(new ReportEvalCommand(id, request), ct)).ToCreatedResult(r => $"adapters/{r.AdapterId}/gate");
+    }
+
+    /// <summary>GET /training/adapters/{id}/gate: what the promotion gate says now, and why.</summary>
+    public sealed class Gate : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder group) =>
+            group.MapGet("/adapters/{id:int}/gate", HandleAsync)
+                .RequirePermission(AiPermissions.Train)
+                .WithName("Ai_AdapterGate")
+                .WithSummary("The promotion gate's verdict for an adapter.");
+
+        private static async Task<Results<Ok<GateView>, ProblemHttpResult>> HandleAsync(int id, ISender sender, CancellationToken ct) =>
+            (await sender.Send(new GetGateQuery(id), ct)).ToOkResult();
+    }
+
+    /// <summary>POST /training/adapters/{id}/promote: serve the candidate to a first share of users, only if it passes the gate (409 with the reasons if not).</summary>
+    public sealed class Promote : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder group) =>
+            group.MapPost("/adapters/{id:int}/promote", HandleAsync)
+                .RequirePermission(AiPermissions.Configure)
+                .WithName("Ai_PromoteAdapter")
+                .WithSummary("Promote a candidate adapter (only if the gate passes).");
+
+        private static async Task<Results<Ok<AdapterDto>, ProblemHttpResult>> HandleAsync(int id, ISender sender, CancellationToken ct) =>
+            (await sender.Send(new PromoteAdapterCommand(id), ct)).ToOkResult();
+    }
+
+    public sealed record RolloutChange(int Percent);
+
+    /// <summary>POST /training/adapters/{id}/rollout: widen the rollout to 10, 50 or 100 %.</summary>
+    public sealed class Rollout : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder group) =>
+            group.MapPost("/adapters/{id:int}/rollout", HandleAsync)
+                .RequirePermission(AiPermissions.Configure)
+                .WithName("Ai_SetRollout")
+                .WithSummary("Widen the share of users an active adapter serves.");
+
+        private static async Task<Results<Ok<AdapterDto>, ProblemHttpResult>> HandleAsync(int id, RolloutChange change, ISender sender, CancellationToken ct) =>
+            (await sender.Send(new SetRolloutCommand(id, change.Percent), ct)).ToOkResult();
+    }
+
+    /// <summary>POST /training/rollback/{capability}: one action back to the model name that served before the active adapter.</summary>
+    public sealed class Rollback : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder group) =>
+            group.MapPost("/rollback/{capability}", HandleAsync)
+                .RequirePermission(AiPermissions.Configure)
+                .WithName("Ai_RollbackAdapter")
+                .WithSummary("Roll the capability back to the model that served before the active adapter.");
+
+        private static async Task<Results<Ok<RollbackResult>, ProblemHttpResult>> HandleAsync(string capability, ISender sender, CancellationToken ct) =>
+            (await sender.Send(new RollbackCommand(capability), ct)).ToOkResult();
     }
 }

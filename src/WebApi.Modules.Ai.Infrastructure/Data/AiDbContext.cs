@@ -8,6 +8,7 @@ using soft.square.net.WebApi.Modules.Ai.Core.FormatAggregate;
 using soft.square.net.WebApi.Modules.Ai.Core.ProviderAggregate;
 using soft.square.net.WebApi.Modules.Ai.Core.SettingsAggregate;
 using soft.square.net.WebApi.Modules.Ai.Core.UsageAggregate;
+using soft.square.net.WebApi.Modules.Ai.Core.TrainingAggregate;
 
 namespace soft.square.net.WebApi.Modules.Ai.Infrastructure.Data;
 
@@ -30,6 +31,9 @@ public sealed class AiDbContext(DbContextOptions<AiDbContext> options, ITenantCo
     public DbSet<AiFeedback> Feedback => Set<AiFeedback>();
     public DbSet<AiBehaviorEvent> BehaviorEvents => Set<AiBehaviorEvent>();
     public DbSet<AiBehaviorPreference> BehaviorPreferences => Set<AiBehaviorPreference>();
+    public DbSet<TrainingDataset> TrainingDatasets => Set<TrainingDataset>();
+    public DbSet<AdapterVersion> Adapters => Set<AdapterVersion>();
+    public DbSet<EvalRun> EvalRuns => Set<EvalRun>();
 
     protected override void ConfigureModel(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(Assembly.GetExecutingAssembly());

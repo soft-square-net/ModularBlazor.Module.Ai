@@ -137,3 +137,9 @@ public sealed class ExpiredFeedbackSpec : Specification<AiFeedback>
         if (now is { } at) Query.Where(f => f.ExpiresAt != null && f.ExpiresAt <= at);
     }
 }
+
+/// <summary>All of a capability's records, for a dataset export (A6, which filters them further in memory).</summary>
+public sealed class FeedbackForExportSpec : Specification<AiFeedback>
+{
+    public FeedbackForExportSpec(string capability) => Query.Where(f => f.Capability == capability);
+}

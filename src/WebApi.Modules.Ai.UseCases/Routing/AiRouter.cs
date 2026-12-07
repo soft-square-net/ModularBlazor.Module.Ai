@@ -5,6 +5,7 @@ using soft.square.net.WebApi.Modules.Ai.Core.ProviderAggregate.Specifications;
 using soft.square.net.WebApi.Modules.Ai.Core.SettingsAggregate;
 using soft.square.net.WebApi.Modules.Ai.Core.SettingsAggregate.Specifications;
 using soft.square.net.WebApi.Modules.Ai.Core.UsageAggregate;
+using soft.square.net.WebApi.Modules.Ai.UseCases.Training;
 
 namespace soft.square.net.WebApi.Modules.Ai.UseCases.Routing;
 
@@ -43,9 +44,24 @@ public sealed record RouteDecision(string Kind, int? ProviderId, string Endpoint
 /// </list>
 /// </summary>
 public sealed class AiRouter(IReadRepository<AiSettings> settings, IReadRepository<AiProvider> providers,
-    IReadRepository<AiUsageRecord> usage, IChatClientFactory clients, IOptions<AiOptions> options, TimeProvider clock)
+    IReadRepository<AiUsageRecord> usage, IChatClientFactory clients, IOptions<AiOptions> options, TimeProvider clock,
+    IAdapterModelSelector? adapters = null)
 {
-    public async Task<Result<RouteDecision>> RouteAsync(string capability, CancellationToken ct)
+    /// <summary>
+    /// The route of a capability. With a <paramref name="userId"/>, a local Ollama route may be switched to the tenant's own
+    /// fine-tuned adapter (A6): only while one is active, the tenant's consent allows it, and the user falls inside its rollout.
+    /// An external route is never changed.
+    /// </summary>
+    public async Task<Result<RouteDecision>> RouteAsync(string capability, CancellationToken ct, string? userId = null)
+    {
+        var route = await RouteCoreAsync(capability, ct);
+        if (!route.IsSuccess || adapters is null || userId is not { Length: > 0 } || route.Value.External || route.Value.Kind != ProviderKinds.Ollama) return route;
+        return await adapters.ModelForAsync(capability, userId, ct) is { } model && model != route.Value.Model
+            ? route.Value with { Model = model }
+            : route;
+    }
+
+    private async Task<Result<RouteDecision>> RouteCoreAsync(string capability, CancellationToken ct)
     {
         if (!Capabilities.IsKnown(capability)) return Result<RouteDecision>.Invalid(new ValidationError(nameof(capability), $"Unknown capability '{capability}'."));
         var tenant = await settings.FirstOrDefaultAsync(new TenantSettingsSpec(), ct) ?? AiSettings.Default();
