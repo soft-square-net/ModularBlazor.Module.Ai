@@ -57,13 +57,17 @@
                 <td class="ai-num">@c.MinPairs.ToString("N0")</td>
                 <td class="ai-num">@c.Datasets</td>
                 <td>
-                  @if (c.Active is { } a)
+                  @if (c.Active is { } a && !Paused(a))
                   {
                     <span>@a.ServingModel</span> <span class="ai-muted ai-small">@L["{0}% of jobs", a.RolloutPercent]</span>
                   }
                   else
                   {
                     <span class="ai-muted">@L["the base model"]</span>
+                    @if (c.Active is { } paused)
+                    {
+                      <span class="ai-muted ai-small">@L["({0} is not serving: {1})", paused.ServingModel, PauseReason(paused) ?? ""]</span>
+                    }
                   }
                 </td>
               </tr>
@@ -204,7 +208,7 @@
                     <code>@a.ServingModel</code> <span class="ai-muted ai-small">@CapabilityName(a.Capability)</span>
                     @if (a.Kind == "shared")
                     {
-                      <span class="ai-chip ai-small" title="@L["Trained on the contributed data of several organisations; served to contributing organisations only."].Value">@L["Shared ({0} organisations)", a.Contributors]</span>
+                      <span class="ai-chip ai-small" title="@L["Trained on the contributed data of several organisations; served to contributing organisations only."].Value">@L["Shared ({0} organisations)", a.Contributors ?? 0]</span>
                     }
                     @if (a.RetireBy is { } retireBy && a.Status != "retired")
                     {
@@ -213,7 +217,16 @@
                   </td>
                   <td>@a.BaseModel</td>
                   <td class="ai-num">v@(a.DatasetVersion)</td>
-                  <td><span class="@StateClass(a.Status)">@StateName(a.Status)</span></td>
+                  <td>
+                    @if (Paused(a))
+                    {
+                      <span class="ai-error" title="@PauseReason(a)">@L["Not serving"]</span>
+                    }
+                    else
+                    {
+                      <span class="@StateClass(a.Status)">@StateName(a.Status)</span>
+                    }
+                  </td>
                   <td class="ai-num">@(a.Status == "active" ? $"{a.RolloutPercent}%" : "")</td>
                   <td>@When(a.RegisteredAt)</td>
                   <td class="ai-cell-actions">
@@ -478,6 +491,18 @@
     "keywords" => L["Keywords"],
     _ => capability,
   };
+
+  /// <summary>
+  /// An active adapter the router does not use now (the server decides the same way): the training consent is none, a shared
+  /// adapter while this organisation does not contribute, or a shared adapter past its withdrawal deadline.
+  /// </summary>
+  private bool Paused(AdapterDto a) => a.Status == "active" && PauseReason(a) is not null;
+
+  private string? PauseReason(AdapterDto a) =>
+    _status?.Consent == "none" ? L["training consent is off"].Value
+    : a.Kind == "shared" && _status?.Consent != "contribute" ? L["this organisation no longer contributes to shared training"].Value
+    : a.RetireBy is { } by && by <= DateTimeOffset.UtcNow ? L["a contributor withdrew and the deadline passed"].Value
+    : null;
 
   private string StateName(string state) => state switch
   {
