@@ -19,6 +19,7 @@ public sealed class AiProviderConfiguration : IEntityTypeConfiguration<AiProvide
         p.Property(x => x.Kind).HasMaxLength(AiProvider.KindMaxLength);
         p.Property(x => x.Endpoint).HasMaxLength(AiProvider.EndpointMaxLength);
         p.Property(x => x.Region).HasMaxLength(AiProvider.RegionMaxLength);
+        p.Property(x => x.ApiVersion).HasMaxLength(AiProvider.ApiVersionMaxLength);
         p.Property(x => x.ChatModel).HasMaxLength(AiProvider.ModelMaxLength);
         p.Property(x => x.StructuredModel).HasMaxLength(AiProvider.ModelMaxLength);
         // Bounded, so every engine stores it as an ordinary string column (Oracle: NVARCHAR2(2000) is too small: 4000).

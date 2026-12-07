@@ -16,7 +16,7 @@ namespace soft.square.net.WebApi.Modules.Ai.UseCases.Routing;
 /// </summary>
 public sealed record RouteDecision(string Kind, int? ProviderId, string Endpoint, string Model, bool External,
     string? ProtectedSecret, string? Note, string? Region = null, decimal? InputPricePerMillion = null, decimal? OutputPricePerMillion = null,
-    string? Currency = null, RoutingMode PolicyMode = RoutingMode.Local)
+    string? Currency = null, RoutingMode PolicyMode = RoutingMode.Local, string? ApiVersion = null)
 {
     /// <summary>The estimated cost of a call on this route; null when it is local or the provider has no prices.</summary>
     public decimal? CostOf(long inputTokens, long outputTokens) =>
@@ -104,7 +104,8 @@ public sealed class AiRouter(IReadRepository<AiSettings> settings, IReadReposito
         if (used >= budget) return (null, "external budget used up");
 
         return (new RouteDecision(provider.Kind, provider.Id, provider.Endpoint, provider.ModelFor(structured), External: true,
-            provider.ProtectedSecret, null, provider.Region, provider.InputPricePerMillion, provider.OutputPricePerMillion, provider.Currency, policy.Mode), "");
+            provider.ProtectedSecret, null, provider.Region, provider.InputPricePerMillion, provider.OutputPricePerMillion, provider.Currency, policy.Mode,
+            provider.ApiVersion), "");
     }
 
     /// <summary>

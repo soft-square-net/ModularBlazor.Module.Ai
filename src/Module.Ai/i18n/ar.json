@@ -275,5 +275,9 @@
   "Not serving": "لا يخدم",
   "training consent is off": "موافقة التدريب متوقفة",
   "this organisation no longer contributes to shared training": "لم تعد هذه المؤسسة تساهم في التدريب المشترك",
-  "a contributor withdrew and the deadline passed": "انسحبت مؤسسة مساهِمة وانقضى الموعد"
+  "a contributor withdrew and the deadline passed": "انسحبت مؤسسة مساهِمة وانقضى الموعد",
+  "Deployment name": "اسم النشر",
+  "Structured deployment (optional)": "نشر الإجابات المنظّمة (اختياري)",
+  "API version": "إصدار الواجهة البرمجية",
+  "Empty: 2024-10-21. Must support structured output (json_schema).": "فارغ: 2024-10-21. يجب أن يدعم الإخراج المنظّم (json_schema)."
 }
