@@ -94,6 +94,12 @@ public sealed class TrainingOptions
     /// <summary>The most pairs one dataset holds (the newest are kept).</summary>
     public int MaxPairs { get; set; } = 20000;
 
+    /// <summary>
+    /// The most text one dataset holds, in characters (0: no limit). Pairs carry their post's whole text (up to <c>MaxContextChars</c>)
+    /// until the dataset reaches it; the rest keep their 600-character summary.
+    /// </summary>
+    public long MaxDatasetChars { get; set; } = 32_000_000;
+
     /// <summary>How many dataset versions per capability are kept when a new one is made; older ones an adapter does not use are deleted. 0: all.</summary>
     public int KeepDatasetVersions { get; set; } = 3;
 

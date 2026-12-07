@@ -157,6 +157,9 @@ namespace soft.square.net.WebApi.Modules.Ai.Infrastructure.Data.Migrations.MySql
                         .HasMaxLength(32)
                         .HasColumnType("varchar(32)");
 
+                    b.Property<int?>("PostId")
+                        .HasColumnType("int");
+
                     b.Property<string>("PostKind")
                         .HasMaxLength(128)
                         .HasColumnType("varchar(128)");

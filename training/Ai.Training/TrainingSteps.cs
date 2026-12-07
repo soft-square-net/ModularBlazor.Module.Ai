@@ -40,10 +40,22 @@ internal static class TrainingSteps
         {
             var pair = JsonNode.Parse(line)!.AsObject();
             var culture = pair["culture"]!.GetValue<string>();
-            var input = pair["input"]!.GetValue<string>();
-            var (title, text) = Split(input);
+            // Format 2: the post's whole title and texts when the export could include them; else (and in format 1) the summary.
+            string title;
+            IReadOnlyList<string> texts;
+            if (pair["title"] is { } wholeTitle && pair["texts"] is JsonArray wholeTexts)
+            {
+                title = wholeTitle.GetValue<string>();
+                texts = [.. wholeTexts.Select(t => t!.GetValue<string>())];
+            }
+            else
+            {
+                var (summaryTitle, text) = Split(pair["input"]!.GetValue<string>());
+                (title, texts) = (summaryTitle, [text]);
+            }
+
             var empty = JsonSerializer.SerializeToElement(new { });
-            var post = new PostForAi(0, 0, title, pair["postKind"]?.GetValue<string>() ?? "post", 0, empty, empty, [text]);
+            var post = new PostForAi(0, 0, title, pair["postKind"]?.GetValue<string>() ?? "post", 0, empty, empty, texts);
             var messages = SeoPrompt.Build(post, new JsonObject(), groupSchema, culture, maxContextChars);
             var answer = pair["output"]!.ToJsonString();
             var example = new JsonObject

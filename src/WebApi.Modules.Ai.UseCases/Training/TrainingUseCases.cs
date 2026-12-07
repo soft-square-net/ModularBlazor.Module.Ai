@@ -6,6 +6,7 @@ using soft.square.net.WebApi.Modules.Ai.Core.FeedbackAggregate;
 using soft.square.net.WebApi.Modules.Ai.Core.SettingsAggregate;
 using soft.square.net.WebApi.Modules.Ai.Core.SettingsAggregate.Specifications;
 using soft.square.net.WebApi.Modules.Ai.Core.TrainingAggregate;
+using soft.square.net.WebApi.Modules.Ai.UseCases.Seo;
 
 namespace soft.square.net.WebApi.Modules.Ai.UseCases.Training;
 
@@ -99,11 +100,19 @@ public sealed record CreateDatasetRequest(string Capability, string? Level = nul
 /// <i>now</i> allows the level, and with fewer pairs than <see cref="TrainingOptions.MinPairs"/> (nothing is saved then). The old
 /// versions beyond <see cref="TrainingOptions.KeepDatasetVersions"/> that no adapter uses are deleted.
 /// </summary>
-public sealed record CreateDatasetCommand(CreateDatasetRequest Request) : ICommand<Result<DatasetSummary>>;
+/// <summary>
+/// Make the next dataset version. <see cref="Caller"/> is the exporting admin: the posts are read again as them (their permissions
+/// apply), for the pairs' whole text. Without a caller (or a post reader) every pair keeps its summary.
+/// </summary>
+public sealed record CreateDatasetCommand(CreateDatasetRequest Request, CallerCredentials? Caller = null) : ICommand<Result<DatasetSummary>>;
 
 public sealed class CreateDatasetHandler(IReadRepository<AiSettings> settings, IReadRepository<AiFeedback> feedback, IRepository<TrainingDataset> datasets,
-    IReadRepository<AdapterVersion> adapters, IAccessScopes access, IOptions<AiOptions> options, TimeProvider clock) : ICommandHandler<CreateDatasetCommand, Result<DatasetSummary>>
+    IReadRepository<AdapterVersion> adapters, IAccessScopes access, IOptions<AiOptions> options, TimeProvider clock, IPostReader? posts = null)
+    : ICommandHandler<CreateDatasetCommand, Result<DatasetSummary>>
 {
+    /// <summary>How many posts are read from Content at once.</summary>
+    private const int ReadConcurrency = 4;
+
     public async ValueTask<Result<DatasetSummary>> Handle(CreateDatasetCommand command, CancellationToken ct)
     {
         var request = command.Request;
@@ -127,8 +136,22 @@ public sealed class CreateDatasetHandler(IReadRepository<AiSettings> settings, I
         var existing = await datasets.ListAsync(new DatasetsSpec(request.Capability), ct);
         var version = (existing.Count == 0 ? 0 : existing.Max(d => d.Version)) + 1;
         var records = await feedback.ListAsync(new FeedbackForExportSpec(request.Capability), ct);
-        var export = DatasetExporter.Build(request.Capability, version, records,
-            new DatasetFilters(level, request.Cultures, request.PostKind, request.From, request.To, request.Dispositions, request.IncludeExternal), o.MaxPairs, now);
+        var filters = new DatasetFilters(level, request.Cultures, request.PostKind, request.From, request.To, request.Dispositions, request.IncludeExternal);
+        var selection = DatasetExporter.Select(records, filters, o.MaxPairs, now);
+        if (selection.Kept.Count < Math.Max(1, o.MinPairs))
+            return Result<DatasetSummary>.Conflict($"Only {selection.Kept.Count} usable pairs; a dataset needs at least {Math.Max(1, o.MinPairs)}. Nothing was exported.");
+
+        IReadOnlyDictionary<int, ExportPost?> read;
+        try
+        {
+            read = await ReadPostsAsync(selection, command.Caller, ct);
+        }
+        catch (HttpRequestException)
+        {
+            return Result<DatasetSummary>.Unavailable("The posts could not be read from Content. Nothing was exported; try again later.");
+        }
+
+        var export = DatasetExporter.Write(request.Capability, version, selection, filters, read, options.Value.MaxContextChars, o.MaxDatasetChars, now);
         if (export.RecordCount < Math.Max(1, o.MinPairs))
             return Result<DatasetSummary>.Conflict($"Only {export.RecordCount} usable pairs; a dataset needs at least {Math.Max(1, o.MinPairs)}. Nothing was exported.");
 
@@ -144,6 +167,20 @@ public sealed class CreateDatasetHandler(IReadRepository<AiSettings> settings, I
         }
 
         return DatasetSummary.From(dataset);
+    }
+
+    /// <summary>The selected records' posts, read again as the exporting admin (null: gone or not theirs to read).</summary>
+    private async Task<IReadOnlyDictionary<int, ExportPost?>> ReadPostsAsync(DatasetSelection selection, CallerCredentials? caller, CancellationToken ct)
+    {
+        var read = new System.Collections.Concurrent.ConcurrentDictionary<int, ExportPost?>();
+        if (posts is null || caller is null) return read;
+        var ids = selection.Kept.Where(r => r.PostId is not null).Select(r => r.PostId!.Value).Distinct().ToList();
+        await Parallel.ForEachAsync(ids, new ParallelOptions { MaxDegreeOfParallelism = ReadConcurrency, CancellationToken = ct }, async (id, token) =>
+        {
+            var post = await posts.GetAsync(id, caller, token);
+            read[id] = post is null ? null : DatasetExporter.ToExport(post);
+        });
+        return read;
     }
 }
 

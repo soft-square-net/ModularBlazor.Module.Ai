@@ -119,7 +119,7 @@ public abstract class MigrationHarness
             inputs.ShouldAllBe(input => input.Contains("غمرت الأمطار"));
             inputs.ShouldNotContain(input => input.Contains("بلا موافقة"));
             Sha256(stored.Content).ShouldBe(stored.ContentHash);
-            stored.Manifest.ShouldContain("modularblazor.ai.dataset/1");
+            stored.Manifest.ShouldContain(DatasetExporter.Format);
         }
 
         // The version is unique per tenant and capability: a second row with it is refused by the database.
@@ -213,7 +213,7 @@ public abstract class MigrationHarness
             var answer = $"{{\"description\":\"أمطار غزيرة تغمر الساحل {prefix} {i}.\"}}";
             await feedback.AddAsync(AiFeedback.Capture($"job-{prefix}-{i}", "p1", "u1", "seo", "values", "post.news", "ar", FeedbackShape.Hash(input),
                 input[..Math.Min(input.Length, AiFeedback.InputMaxLength)], answer, answer, FeedbackDispositions.Accepted, "ollama:qwen3:4b", false,
-                consented ? TrainingConsent.OwnAdapter : TrainingConsent.None, Now.AddHours(-i - 1), 365), Ct);
+                consented ? TrainingConsent.OwnAdapter : TrainingConsent.None, Now.AddHours(-i - 1), 365, postId: 1000 + i), Ct);
         }
     }
 

@@ -33,9 +33,10 @@ public sealed record AiJobResult(IReadOnlyList<SuggestionPatch> Patches, IReadOn
 
 /// <summary>
 /// What a capability tells the job about its input, for feedback and few-shot examples: the kind of post, the culture, a bounded
-/// summary (the title and the start of the text) and a hash of the whole input.
+/// summary (the title and the start of the text), a hash of the whole input, and the post it was for (so a dataset export can read
+/// the whole text again while it is unchanged).
 /// </summary>
-public sealed record FeedbackContext(string? PostKind, string Culture, string InputSummary, string InputHash);
+public sealed record FeedbackContext(string? PostKind, string Culture, string InputSummary, string InputHash, int? PostId = null);
 
 /// <summary>
 /// One assistant request while it runs and for a while after (<c>Ai:JobRetentionMinutes</c>): its streamed text in

@@ -16,6 +16,7 @@ using soft.square.net.WebApi.Modules.Ai.UseCases.Feedback;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Routing;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Settings;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Training;
+using soft.square.net.WebApi.Modules.Ai.UseCases.Seo;
 using soft.square.net.WebApi.Data;
 
 namespace soft.square.net.WebApi.Modules.Ai.IntegrationTests.Training;
@@ -161,6 +162,47 @@ public sealed class TrainingTests : IDisposable
     }
 
     // ---- consent and export ---------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task An_export_reads_the_posts_again_as_the_admin_and_includes_the_whole_text_only_while_it_is_unchanged()
+    {
+        await SetConsent("acme", TrainingConsent.OwnAdapter);
+        var empty = System.Text.Json.JsonSerializer.SerializeToElement(new { });
+        PostForAi Post(int id, string text) => new(id, 1, $"Story {id}", "post.news", 1, empty, empty, [text]);
+        var unchanged = Post(1, "Heavy rain flooded the coast on Monday.");
+        var changed = Post(2, "Text the model saw.");
+        await using (var context = _db.For("acme"))
+        {
+            var repository = new EfRepository<AiFeedback>(context);
+            var draft = "{\"description\":\"Heavy rain floods the coast.\"}";
+            foreach (var (post, at) in new[] { (unchanged, 1), (changed, 2), (Post(3, "Deleted since."), 3) })
+                await repository.AddAsync(AiFeedback.Capture($"job{post.Id}", "p1", "u1", "seo", "values", "post.news", "en", FeedbackShape.InputHash(post),
+                    $"Story {post.Id} — summary", draft, draft, "accepted", "ollama:qwen3:4b", false, TrainingConsent.OwnAdapter, Start.AddHours(-at), 365, post.Id));
+        }
+
+        var caller = new CallerCredentials("Bearer admin-token", "acme");
+        var reader = Substitute.For<IPostReader>();
+        reader.GetAsync(1, caller, Arg.Any<CancellationToken>()).Returns(unchanged);
+        reader.GetAsync(2, caller, Arg.Any<CancellationToken>()).Returns(changed with { Texts = ["Edited after the suggestion."] });
+        reader.GetAsync(3, caller, Arg.Any<CancellationToken>()).Returns((PostForAi?)null);
+        _options.Training.MinPairs = 2;
+
+        Result<DatasetSummary> result;
+        await using (var context = _db.For("acme"))
+            result = await new CreateDatasetHandler(new EfRepository<AiSettings>(context), new EfRepository<AiFeedback>(context), new EfRepository<TrainingDataset>(context),
+                new EfRepository<AdapterVersion>(context), Who(), Opts, _clock, reader).Handle(new CreateDatasetCommand(new CreateDatasetRequest("seo"), caller), default);
+
+        result.IsSuccess.ShouldBeTrue(string.Join(",", result.Errors));
+        result.Value.RecordCount.ShouldBe(2); // the deleted post's pair is gone
+        var stored = await Stored("acme", result.Value.Id);
+        stored.Content.ShouldContain("Heavy rain flooded the coast on Monday.");
+        stored.Content.ShouldNotContain("Edited after the suggestion.");
+        var manifest = System.Text.Json.JsonDocument.Parse(stored.Manifest).RootElement;
+        manifest.GetProperty("inputs").GetProperty("fullText").GetInt32().ShouldBe(1);
+        manifest.GetProperty("inputs").GetProperty("changed").GetInt32().ShouldBe(1);
+        manifest.GetProperty("excluded").GetProperty("postGone").GetInt32().ShouldBe(1);
+        await reader.Received(3).GetAsync(Arg.Any<int>(), caller, Arg.Any<CancellationToken>());
+    }
 
     [Fact]
     public async Task Nothing_is_exported_while_the_tenants_consent_is_none()

@@ -56,7 +56,7 @@ public sealed class SeoCapability(IPostReader posts, IFieldCatalog fields, IKeyw
         IReadOnlyList<string> answerKeys = group.KeywordKeys.Count > 0 ? [.. group.Keys, GroupSchema.KeywordLabels] : group.Keys;
         var summary = FewShotPrompt.Summary(post.Title, post.Texts.Select(SeoPrompt.Clean));
         var context = new FeedbackContext(post.FieldKey, culture, summary,
-            FeedbackShape.Hash(post.Title + Environment.NewLine + string.Join(Environment.NewLine, post.Texts)));
+            FeedbackShape.InputHash(post), post.Id);
         var examples = fewShot is null ? [] : await fewShot.ForAsync(Key, PatchTargets.Values, culture, post.FieldKey, summary, ct);
         var messages = SeoPrompt.Build(post, current, group.Schema, culture, options.Value.MaxContextChars, examples).ToList();
         var chatOptions = new ChatOptions
