@@ -13,8 +13,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\WebApi.Modules.Ai.Infrastructure\WebApi.Modules.Ai.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\WebApi.Modules.Ai.UseCases\WebApi.Modules.Ai.UseCases.csproj" />
-    <!-- Built first, not referenced: the unload test loads the module's build output into its own load context. -->
-    <ProjectReference Include="..\..\src\WebApi.Modules.Ai.Web\WebApi.Modules.Ai.Web.csproj" ReferenceOutputAssembly="false" />
+    <!-- Referenced for the lookups (AiLookups); the unload test still loads the module's own build output into its own load context. -->
+    <ProjectReference Include="..\..\src\WebApi.Modules.Ai.Web\WebApi.Modules.Ai.Web.csproj" />
   </ItemGroup>
 
 </Project>
