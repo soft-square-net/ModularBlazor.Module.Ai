@@ -54,11 +54,12 @@ public sealed class AiSettings : AggregateRoot<int>, ITenantOwned
     public TrainingConsent TrainingConsent { get; private set; }
 
     /// <summary>
-    /// On: the studio's behavior events (view switched, selection changed, shortcut used) of the users who have not opted out are
-    /// recorded, only to adapt each user's own shortcut chips (A5). Off (the default): nothing is recorded. Turning it off deletes
-    /// what was recorded.
+    /// On (the default for a tenant that has not saved settings): the studio's behavior events (view switched, selection changed,
+    /// shortcut used) of the users who have not opted out are recorded, to adapt each user's own shortcut chips and for their
+    /// managers' team view (A5). Off: nothing is recorded. Turning it off deletes what was recorded. A tenant that saved its
+    /// settings keeps the value it saved.
     /// </summary>
-    public bool TrackBehavior { get; private set; }
+    public bool TrackBehavior { get; private set; } = true;
 
     /// <summary>
     /// The regions (lower case, comma separated, e.g. <c>eu,me</c>) external providers may process the tenant's data in:
@@ -98,7 +99,7 @@ public sealed class AiSettings : AggregateRoot<int>, ITenantOwned
         string.Join(',', (regions ?? []).Select(r => r.Trim().ToLowerInvariant()).Where(r => r.Length > 0).Distinct(StringComparer.Ordinal));
 
     public void Update(string by, bool localOnly, long? monthlyExternalTokenBudget, IReadOnlyList<PolicyChange> policies, DateTimeOffset now,
-        bool learnFromFeedback = true, TrainingConsent trainingConsent = TrainingConsent.None, IEnumerable<string>? allowedRegions = null, bool trackBehavior = false)
+        bool learnFromFeedback = true, TrainingConsent trainingConsent = TrainingConsent.None, IEnumerable<string>? allowedRegions = null, bool trackBehavior = true)
     {
         if (string.IsNullOrWhiteSpace(by)) throw new DomainException("Settings need the user who changes them.");
         if (monthlyExternalTokenBudget is < 0 or > MaxMonthlyTokens)

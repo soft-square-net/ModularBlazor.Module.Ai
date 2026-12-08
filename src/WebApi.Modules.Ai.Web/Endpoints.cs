@@ -454,7 +454,7 @@ namespace soft.square.net.WebApi.Modules.Ai.Web.Settings
     /// <summary>The body of PUT /settings.</summary>
     public sealed record SettingsChange(int Version, bool LocalOnly, long? MonthlyExternalTokenBudget, IReadOnlyList<PolicyDto> Policies,
         bool LearnFromFeedback = true, TrainingConsent TrainingConsent = TrainingConsent.None, IReadOnlyList<string>? AllowedRegions = null,
-        bool TrackBehavior = false);
+        bool TrackBehavior = true);
 
     /// <summary>PUT /settings: save the tenant's settings (409 when they changed since the caller read them).</summary>
     public sealed class Update : IEndpoint
@@ -606,7 +606,7 @@ namespace soft.square.net.WebApi.Modules.Ai.Web.Behavior
             (await sender.Send(new SetBehaviorOptOutCommand(body.OptedOut), ct)).ToOkResult();
     }
 
-    /// <summary>GET /behavior/mine?take=: the caller's own newest events, and nobody else's.</summary>
+    /// <summary>GET /behavior/mine?take=: the caller's own newest events (managers see team members' on the team routes).</summary>
     public sealed class ListMine : IEndpoint
     {
         public static RouteHandlerBuilder Map(IEndpointRouteBuilder group) =>
@@ -631,6 +631,40 @@ namespace soft.square.net.WebApi.Modules.Ai.Web.Behavior
 
         private static async Task<Results<Ok<int>, ProblemHttpResult>> HandleAsync(ISender sender, CancellationToken ct) =>
             (await sender.Send(new DeleteMyBehaviorCommand(), ct)).ToOkResult();
+    }
+}
+
+namespace soft.square.net.WebApi.Modules.Ai.Web.Behavior
+{
+    /// <summary>
+    /// GET /behavior/team: the people the caller manages (current members of the units where they hold <c>ai.behavior.team</c>, and
+    /// of the units below them, from Organization) with how many events are stored about each. 403 without a team grant.
+    /// </summary>
+    public sealed class ListTeam : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder group) =>
+            group.MapGet("/team", HandleAsync)
+                .RequirePermission(AiPermissions.BehaviorTeam)
+                .WithName("Ai_ListTeamBehavior")
+                .WithSummary("The people the caller manages and how much behavior is stored about each.");
+
+        private static async Task<Results<Ok<IReadOnlyList<TeamMemberBehavior>>, ProblemHttpResult>> HandleAsync(HttpContext context, ITenantContext tenant,
+            ISender sender, CancellationToken ct) =>
+            (await sender.Send(new ListTeamBehaviorQuery(Caller.From(context, tenant)), ct)).ToOkResult();
+    }
+
+    /// <summary>GET /behavior/team/{userId}/events?take=: one team member's newest events. 403 when the person is not in the caller's team.</summary>
+    public sealed class ListTeamMember : IEndpoint
+    {
+        public static RouteHandlerBuilder Map(IEndpointRouteBuilder group) =>
+            group.MapGet("/team/{userId}/events", HandleAsync)
+                .RequirePermission(AiPermissions.BehaviorTeam)
+                .WithName("Ai_ListTeamMemberBehavior")
+                .WithSummary("One team member's stored behavior events (only for a person in the caller's team).");
+
+        private static async Task<Results<Ok<IReadOnlyList<BehaviorEventView>>, ProblemHttpResult>> HandleAsync(string userId, HttpContext context,
+            ITenantContext tenant, ISender sender, CancellationToken ct, [FromQuery] int take = 100) =>
+            (await sender.Send(new ListTeamMemberBehaviorQuery(userId, Caller.From(context, tenant), take), ct)).ToOkResult();
     }
 }
 

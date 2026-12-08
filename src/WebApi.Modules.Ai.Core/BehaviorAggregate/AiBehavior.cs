@@ -53,8 +53,9 @@ public static class BehaviorEvents
 
 /// <summary>
 /// One thing an editor did in the studio, as the assistant's shortcuts learn from it. By design it holds no text and no content: a
-/// type, one token from a closed list, the kind of post (a field key) and the time. The desk (role and unit) is not stored: it is looked up when chips are asked for. Recorded only while the tenant has tracking on and the user has not opted out; only
-/// ever read back for the user who made it; expires (<c>Ai:BehaviorRetentionDays</c>) and is purged.
+/// type, one token from a closed list, the kind of post (a field key) and the time. The desk (role and unit) is not stored: it is looked up when chips are asked for. Recorded only while the tenant has tracking on and the user has not opted out; read
+/// back only by the user who made it and by their managers (<c>ai.behavior.team</c> on one of their units); expires
+/// (<c>Ai:BehaviorRetentionDays</c>, counted from <see cref="OccurredAt"/>) and is purged.
 /// </summary>
 public sealed class AiBehaviorEvent : AggregateRoot<long>, ITenantOwned
 {
@@ -126,12 +127,42 @@ public sealed class AllBehaviorOfUserSpec : Specification<AiBehaviorEvent>
     public AllBehaviorOfUserSpec(string userId) => Query.Where(e => e.UserId == userId);
 }
 
-/// <summary>Events past their expiry (purged), or every event of the tenant when <paramref name="now"/> is null.</summary>
+/// <summary>
+/// Events past their expiry (purged), or every event of the tenant when <paramref name="now"/> is null. An event is expired when
+/// its stamped <see cref="AiBehaviorEvent.ExpiresAt"/> has passed, or when it is older than <paramref name="retentionDays"/> as the
+/// setting is now (so shortening the retention also applies to events stored before).
+/// </summary>
 public sealed class ExpiredBehaviorSpec : Specification<AiBehaviorEvent>
 {
-    public ExpiredBehaviorSpec(DateTimeOffset? now)
+    public ExpiredBehaviorSpec(DateTimeOffset? now, int retentionDays = 0)
     {
-        if (now is { } at) Query.Where(e => e.ExpiresAt != null && e.ExpiresAt <= at);
+        if (now is not { } at) return;
+        if (BehaviorRetention.Cutoff(at, retentionDays) is { } cutoff)
+            Query.Where(e => (e.ExpiresAt != null && e.ExpiresAt <= at) || e.OccurredAt < cutoff);
+        else
+            Query.Where(e => e.ExpiresAt != null && e.ExpiresAt <= at);
+    }
+}
+
+/// <summary>The retention window of behavior events.</summary>
+public static class BehaviorRetention
+{
+    /// <summary>The oldest time an event may have to be kept now; null when <paramref name="retentionDays"/> is 0 (kept until deleted).</summary>
+    public static DateTimeOffset? Cutoff(DateTimeOffset now, int retentionDays) => retentionDays > 0 ? now.AddDays(-retentionDays) : null;
+
+    /// <summary>The later of <paramref name="since"/> and the retention cutoff: events older than that are not read.</summary>
+    public static DateTimeOffset Since(DateTimeOffset since, DateTimeOffset now, int retentionDays) =>
+        Cutoff(now, retentionDays) is { } cutoff && cutoff > since ? cutoff : since;
+}
+
+/// <summary>The events of some users (a manager's team) since a time and still unexpired, newest first.</summary>
+public sealed class BehaviorOfUsersSpec : Specification<AiBehaviorEvent>
+{
+    public BehaviorOfUsersSpec(IReadOnlyCollection<string> userIds, DateTimeOffset since, DateTimeOffset now)
+    {
+        var ids = userIds.ToList();
+        Query.Where(e => ids.Contains(e.UserId) && e.OccurredAt >= since && (e.ExpiresAt == null || e.ExpiresAt > now))
+            .OrderByDescending(e => e.OccurredAt);
     }
 }
 

@@ -5,8 +5,9 @@
 @*
   The caller's own privacy page for the assistant (any signed-in user):
   - whether the studio's behavior (a view switched, a part selected, a shortcut used) is recorded for them: the organization's
-    switch (off by default) and their own opt-out;
-  - exactly what is stored: the kind of action, never text or content, kept for a set number of days, readable only by them;
+    switch (on by default) and their own opt-out;
+  - exactly what is stored: the kind of action, never text or content, kept for a set number of days, readable by them and by
+    the managers of their units (ai.behavior.team);
   - the list of their own stored events, and a button that deletes them.
   Opting out deletes what was recorded at once.
 *@
@@ -27,12 +28,13 @@
         @(_privacy.Active == true ? L["Your studio actions are being recorded."] : _privacy.TenantTracking != true ? L["Your organization has behavior tracking off. Nothing is recorded."] : L["You opted out. Nothing is recorded."])
       </p>
       <p class="ai-small ai-muted">
-        @L["Only the kind of action is kept (these kinds: {0}), never text, titles or content. Only you can see it, and it is used only to order your shortcut chips. It is deleted after {1} days.", string.Join(", ", _privacy.EventTypes ?? []), _privacy.RetentionDays]
+        @L["Only the kind of action is kept (these kinds: {0}), never text, titles or content. You can see it, and so can the managers of your units. It orders your shortcut chips. It is deleted after {1} days.", string.Join(", ", _privacy.EventTypes ?? []), _privacy.RetentionDays]
       </p>
       <label class="ai-check">
         <input type="checkbox" checked="@(_privacy.OptedOut == true)" disabled="@Busy" @onchange="OnOptOutChanged" />
         <span>@L["Do not record my studio actions"]</span>
       </label>
+      <p class="ai-small"><a href="ai/team">@L["Team activity"]</a></p>
     </section>
 
     <section class="mud-paper mud-elevation-1 ai-card" aria-labelledby="ai-privacy-mine">

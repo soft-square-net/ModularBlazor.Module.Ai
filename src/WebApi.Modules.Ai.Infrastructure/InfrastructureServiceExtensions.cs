@@ -7,7 +7,9 @@ using soft.square.net.WebApi.Modules.Ai.Infrastructure.Jobs;
 using soft.square.net.WebApi.Modules.Ai.Infrastructure.Providers;
 using soft.square.net.WebApi.Modules.Ai.Infrastructure.Security;
 using soft.square.net.WebApi.Modules.Ai.UseCases;
+using soft.square.net.WebApi.Contracts.Tenancy;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Analysis;
+using soft.square.net.WebApi.Modules.Ai.UseCases.Behavior;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Compose;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Concepts;
 using soft.square.net.WebApi.Modules.Ai.UseCases.Formats;
@@ -46,6 +48,11 @@ public static class InfrastructureServiceExtensions
         services.AddSingleton<IAiJobQueue>(sp => sp.GetRequiredService<ChannelJobQueue>());
         services.AddHostedService<AiJobRunner>();
 
+        // The behavior purge job (A5): every tenant's expired events, also where nobody records any more.
+        services.AddSingleton<BehaviorPurgeTenants>();
+        services.AddSingleton<ITenantInitializer>(sp => sp.GetRequiredService<BehaviorPurgeTenants>()); // after the DbContext's migrations
+        services.AddHostedService<BehaviorPurgeJob>();
+
         var calls = TimeSpan.FromSeconds(15);
         services.AddTransient<IPostReader>(sp => new ContentPostReader(sp.GetRequiredService<ModuleHttp>().Create(calls),
             sp.GetRequiredService<IOptions<AiOptions>>()));
@@ -68,6 +75,8 @@ public static class InfrastructureServiceExtensions
             sp.GetRequiredService<IOptions<AiOptions>>()));
         services.AddTransient<IDeskReader>(sp => new ShiftsDeskReader(sp.GetRequiredService<ModuleHttp>().Create(calls),
             sp.GetRequiredService<IOptions<AiOptions>>()));
+        services.AddTransient<ITeamDirectory>(sp => new OrganizationTeamDirectory(sp.GetRequiredService<ModuleHttp>().Create(calls),
+            sp.GetRequiredService<IOptions<AiOptions>>(), sp.GetService<TimeProvider>() ?? TimeProvider.System));
         services.AddTransient<IMediaReader>(sp => new MediaFilesReader(sp.GetRequiredService<ModuleHttp>().Create(calls),
             sp.GetRequiredService<IOptions<AiOptions>>()));
         services.AddTransient<IComposeValues>(sp => new ContentComposeValues(sp.GetRequiredService<ModuleHttp>().Create(calls),

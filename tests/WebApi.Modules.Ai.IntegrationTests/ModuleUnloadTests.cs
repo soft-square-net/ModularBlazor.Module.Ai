@@ -49,6 +49,8 @@ public sealed class ModuleUnloadTests
         services.AddOptions();
         services.AddDataProtection();
         services.AddSingleton(TimeProvider.System);
+        // The host's tenant directory (the behavior purge job loops over it): no tenants here.
+        services.AddSingleton(NSubstitute.Substitute.For<soft.square.net.WebApi.Contracts.Tenancy.ITenantDirectory>());
         infrastructure.GetType($"{Root}.Infrastructure.InfrastructureServiceExtensions", throwOnError: true)!
             .GetMethod("AddInfrastructureServices")!.Invoke(null, [services]);
 

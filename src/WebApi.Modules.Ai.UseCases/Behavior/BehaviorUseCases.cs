@@ -41,7 +41,7 @@ public sealed class RecordBehaviorHandler(IAccessScopes access, IReadRepository<
         if (!state.Active) return new BehaviorRecorded(0, state.TenantTracking ? "opted-out" : "tenant-off");
 
         var now = clock.GetUtcNow();
-        await events.DeleteRangeAsync(new ExpiredBehaviorSpec(now), ct);
+        await events.DeleteRangeAsync(new ExpiredBehaviorSpec(now, options.Value.BehaviorRetentionDays), ct);
         foreach (var e in input)
             await events.AddAsync(AiBehaviorEvent.Record(userId, e.Type, e.Subject, e.PostKind, now, options.Value.BehaviorRetentionDays), ct);
         return new BehaviorRecorded(input.Count, null);
@@ -63,7 +63,7 @@ public readonly record struct BehaviorState(bool TenantTracking, bool OptedOut)
 }
 
 /// <summary>What the privacy page shows the user about tracking.</summary>
-/// <param name="TenantTracking">The organization has behavior tracking on (off by default).</param>
+/// <param name="TenantTracking">The organization has behavior tracking on (on by default).</param>
 /// <param name="OptedOut">This user opted out.</param>
 /// <param name="Active">Events of this user are recorded now.</param>
 /// <param name="RetentionDays">How long events are kept (0: until deleted).</param>
@@ -115,17 +115,18 @@ public sealed class SetBehaviorOptOutHandler(IAccessScopes access, IRepository<A
 /// <summary>One stored event, as its user sees it.</summary>
 public sealed record BehaviorEventView(string Type, string? Subject, string? PostKind, DateTimeOffset OccurredAt);
 
-/// <summary>GET /behavior/mine: the caller's own newest events (nobody else's, whatever the caller's rights).</summary>
+/// <summary>GET /behavior/mine: the caller's own newest events within the retention (nobody else's: managers use the team routes).</summary>
 public sealed record ListMyBehaviorQuery(int Take = 100) : IQuery<Result<IReadOnlyList<BehaviorEventView>>>;
 
-public sealed class ListMyBehaviorHandler(IAccessScopes access, IReadRepository<AiBehaviorEvent> events, TimeProvider clock)
+public sealed class ListMyBehaviorHandler(IAccessScopes access, IReadRepository<AiBehaviorEvent> events, IOptions<AiOptions> options, TimeProvider clock)
     : IQueryHandler<ListMyBehaviorQuery, Result<IReadOnlyList<BehaviorEventView>>>
 {
     public async ValueTask<Result<IReadOnlyList<BehaviorEventView>>> Handle(ListMyBehaviorQuery query, CancellationToken ct)
     {
         if (access.UserId is not { Length: > 0 } userId) return Result<IReadOnlyList<BehaviorEventView>>.Unauthorized();
         var now = clock.GetUtcNow();
-        var list = await events.ListAsync(new BehaviorOfUserSpec(userId, DateTimeOffset.MinValue, now, Math.Clamp(query.Take, 1, 500)), ct);
+        var since = BehaviorRetention.Since(DateTimeOffset.MinValue, now, options.Value.BehaviorRetentionDays);
+        var list = await events.ListAsync(new BehaviorOfUserSpec(userId, since, now, Math.Clamp(query.Take, 1, 500)), ct);
         return list.Select(e => new BehaviorEventView(e.Type, e.Subject, e.PostKind, e.OccurredAt)).ToList();
     }
 }
@@ -141,5 +142,22 @@ public sealed class DeleteMyBehaviorHandler(IAccessScopes access, IRepository<Ai
         var all = await events.ListAsync(new AllBehaviorOfUserSpec(userId), ct);
         await events.DeleteRangeAsync(all, ct);
         return all.Count;
+    }
+}
+
+/// <summary>
+/// Removes the tenant's expired behavior events (past their stamped expiry, or older than <c>Ai:BehaviorRetentionDays</c> as it is
+/// now). Run on every recording and, for every tenant, by the module's purge job.
+/// </summary>
+public sealed record PurgeBehaviorCommand : ICommand<Result<int>>;
+
+public sealed class PurgeBehaviorHandler(IRepository<AiBehaviorEvent> events, IOptions<AiOptions> options, TimeProvider clock)
+    : ICommandHandler<PurgeBehaviorCommand, Result<int>>
+{
+    public async ValueTask<Result<int>> Handle(PurgeBehaviorCommand command, CancellationToken ct)
+    {
+        var expired = await events.ListAsync(new ExpiredBehaviorSpec(clock.GetUtcNow(), options.Value.BehaviorRetentionDays), ct);
+        if (expired.Count > 0) await events.DeleteRangeAsync(expired, ct);
+        return expired.Count;
     }
 }
