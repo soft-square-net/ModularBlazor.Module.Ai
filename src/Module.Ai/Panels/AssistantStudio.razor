@@ -298,12 +298,13 @@
 
   protected override void OnInitialized() => Studios.Changed += OnStudiosChanged;
 
-  // Behavior (A5): the studio's view switches and selections, reported as bare events (a type and a view name, never text or ids)
+  // Behavior (A5): the studio's view switches, selections, saves and publishes, reported as bare events (a type and a view name, never text or ids)
   // only while the privacy state says they are recorded for this user. Nothing is sent otherwise; the server checks again.
   private static readonly string[] TrackedViews = ["desktop", "tablet", "mobile", "amp"];
   private bool _tracking;
   private string? _lastView;
   private string? _lastSelection;
+  private StudioCommitTracking? _commits;
 
   protected override async Task OnInitializedAsync()
   {
@@ -386,11 +387,15 @@
     _lastView = handle.View;
     _lastSelection = handle.Selection;
     handle.Changed += OnHandleChanged;
+    // Saves and publishes of the open post (the studio's IStudioCommits): reported as bare "saved" / "published" events.
+    _commits = new StudioCommitTracking(handle, type => _ = InvokeAsync(() => TrackAsync(type)));
   }
 
   private void Unbind()
   {
     if (_handle is not null) _handle.Changed -= OnHandleChanged;
+    _commits?.Dispose();
+    _commits = null;
     _handle = null;
   }
 

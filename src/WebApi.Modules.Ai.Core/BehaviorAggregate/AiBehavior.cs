@@ -14,10 +14,10 @@ public static class BehaviorEventTypes
     /// <summary>The editor selected another part of the design. No subject: which part is not recorded.</summary>
     public const string SelectionChanged = "selection-changed";
 
-    /// <summary>The editor saved the post. Reserved: the studio has no saved event yet, so nothing sends it today.</summary>
+    /// <summary>The editor saved the post in the studio (its design, a text or a value; the studio's IStudioCommits). No subject.</summary>
     public const string Saved = "saved";
 
-    /// <summary>The editor published the post. Reserved, like <see cref="Saved"/>.</summary>
+    /// <summary>The editor published the post's design in the studio (a republish too). No subject.</summary>
     public const string Published = "published";
 
     /// <summary>The editor chose a shortcut chip; the subject is the shortcut's id.</summary>

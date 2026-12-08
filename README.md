@@ -402,7 +402,8 @@ ordered for the person's desk. Choosing a chip runs the same action as its butto
 
 **Behavior events** are opt-in and as small as they can be:
 - Types are a closed list: `view-switched` (with the view), `selection-changed` (no detail: which part is never recorded),
-  `shortcut-used` (with the chip's id), and the reserved `saved` and `published`. No text, title, id or content is stored: the
+  `shortcut-used` (with the chip's id), `saved` and `published` (the studio's saves and publishes, a republish too, through
+  its `IStudioCommits`; Platform 1.0.0-preview.22; an unpublish is not recorded). No text, title, id or content is stored: the
   row holds the type, one token from a closed list, the post kind, the user and the time. Anything else is refused (400).
 - **Off by default.** The tenant switches tracking on (*Settings*, `trackBehavior`); each person can then opt out on
   `/ai/privacy`, which also lists exactly what is stored about them and deletes it. Opting out, or the tenant turning tracking
