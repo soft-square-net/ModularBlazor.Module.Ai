@@ -170,7 +170,7 @@ public sealed class ContentComposeValues(HttpClient http, IOptions<AiOptions> op
 
 /// <summary>
 /// <see cref="IDesignReader"/> over the Content Designer's <c>GET /api/contentdesigner/posts/{id}/design</c>: the saved draft's view
-/// (an inheriting view shows the parts of the one it inherits). The studio may hold edits that are not saved yet; the studio checks
+/// (a Linked view shows the parts of the view it follows: <see cref="LinkedTo"/>). The studio may hold edits that are not saved yet; the studio checks
 /// every suggested change against its own design when it applies it, and refuses one that does not fit.
 /// </summary>
 public sealed class ContentDesignerDesigns(HttpClient http, IOptions<AiOptions> options) : ModuleCall(http, options), IDesignReader
@@ -199,7 +199,7 @@ public sealed class ContentDesignerDesigns(HttpClient http, IOptions<AiOptions> 
         for (var hops = 0; hops < 4; hops++)
         {
             if (!draft.TryGetProperty(current, out var shown) || shown.ValueKind != JsonValueKind.Object) return null;
-            if (shown.TryGetProperty("inheritsFrom", out var from) && from.ValueKind == JsonValueKind.String && from.GetString() is { Length: > 0 } source)
+            if (LinkedTo(shown) is { } source)
             {
                 current = source.ToLowerInvariant();
                 continue;
@@ -217,6 +217,22 @@ public sealed class ContentDesignerDesigns(HttpClient http, IOptions<AiOptions> 
             return new DesignViewForAi(view, parts);
         }
         return null;
+    }
+
+    /// <summary>
+    /// The view a view follows, or null when it shows its own design. Views schema 2 (the Content Designer's independent views):
+    /// <c>mode</c> <c>Linked</c> follows <c>base</c>, <c>Own</c> shows its own copy (its <c>base</c> is only where it was copied
+    /// from). A design without <c>mode</c> (schema 1) names the view it follows in <c>inheritsFrom</c>, which the Content
+    /// Designer still writes for one release; it is the fallback.
+    /// </summary>
+    public static string? LinkedTo(JsonElement view)
+    {
+        static string? Text(JsonElement owner, string name) =>
+            owner.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 } text ? text : null;
+        var mode = Text(view, "mode");
+        if (string.Equals(mode, "Own", StringComparison.OrdinalIgnoreCase)) return null;
+        if (string.Equals(mode, "Linked", StringComparison.OrdinalIgnoreCase)) return Text(view, "base") ?? Text(view, "inheritsFrom");
+        return Text(view, "inheritsFrom");
     }
 
     private static IReadOnlyDictionary<string, string> Tokens(JsonElement owner) =>

@@ -205,6 +205,40 @@ public sealed class ComposeCallsTests
         ContentDesignerDesigns.Parse(JsonSerializer.Deserialize<JsonElement>("{}"), "mobile").ShouldBeNull();
     }
 
+    // Views schema 2 (the Content Designer's independent views): mode and base; inheritsFrom is still written for Linked views.
+    private const string SchemaTwo = """
+        { "draft": { "schema": 2,
+            "mobile": { "mode": "Own", "regions": [ { "id": "main", "kind": "Section" } ], "placements": [ { "part": "prop:headline", "regionId": "main" } ] },
+            "tablet": { "mode": "Linked", "base": "Desktop" },
+            "desktop": { "mode": "Own", "base": "Mobile", "baseVersion": "0123456789abcdef", "inheritsFrom": "Mobile",
+                         "regions": [ { "id": "wide", "kind": "Section" } ], "placements": [ { "part": "prop:headline", "regionId": "wide" }, { "part": "body", "regionId": "wide" } ] },
+            "amp": { "mode": "Linked", "inheritsFrom": "Mobile" } } }
+        """;
+
+    [Fact]
+    public void Reads_mode_and_base_first_and_falls_back_to_inherits_from()
+    {
+        var design = JsonSerializer.Deserialize<JsonElement>(SchemaTwo);
+
+        // An Own view shows its own copy: its base is where it was copied from, and a stray inheritsFrom is not followed.
+        ContentDesignerDesigns.Parse(design, "desktop")!.Parts.Select(p => p.Id).ShouldBe(["region:wide", "prop:headline", "body"]);
+        // A Linked view follows its base.
+        var tablet = ContentDesignerDesigns.Parse(design, "tablet")!;
+        tablet.View.ShouldBe("tablet");
+        tablet.Parts.Select(p => p.Id).ShouldBe(["region:wide", "prop:headline", "body"]);
+        // A Linked view without a base: inheritsFrom names the view it follows.
+        ContentDesignerDesigns.Parse(design, "amp")!.Parts.Select(p => p.Id).ShouldBe(["region:main", "prop:headline"]);
+    }
+
+    [Theory]
+    [InlineData("""{ "mode": "Linked", "base": "Tablet", "inheritsFrom": "Mobile" }""", "Tablet")]
+    [InlineData("""{ "mode": "linked", "inheritsFrom": "Mobile" }""", "Mobile")]
+    [InlineData("""{ "mode": "Own", "base": "Mobile", "inheritsFrom": "Mobile" }""", null)]
+    [InlineData("""{ "inheritsFrom": "Desktop" }""", "Desktop")]
+    [InlineData("""{ "regions": [] }""", null)]
+    public void The_view_a_view_follows(string view, string? expected) =>
+        ContentDesignerDesigns.LinkedTo(JsonSerializer.Deserialize<JsonElement>(view)).ShouldBe(expected);
+
     [Fact]
     public async Task A_design_the_caller_cannot_read_or_that_does_not_exist_is_null()
     {
